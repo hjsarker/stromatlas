@@ -1,0 +1,71 @@
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+const browser = await chromium.launch()
+const feed = readFileSync('public/archive.json', 'utf8')
+const destination = 'http://127.0.0.1:8765/'
+try {
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 720],
+    [768, 1024],
+    [390, 844],
+    [360, 740],
+  ]) {
+    const page = await browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' })
+    const errors = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    await page.route('**/api/grid', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: feed,
+        headers: { 'Access-Control-Allow-Origin': '*' },
+      }),
+    )
+    await page.goto(destination)
+    const nav = page.locator('nav')
+    const button = (name) => page.getByRole('button', { name, exact: true })
+    await page.locator('.exchange').first().waitFor()
+    await page.locator('.mapstate').waitFor({ state: 'hidden' })
+    assert.equal(await page.locator('.exchange').count(), 11)
+    assert.ok(
+      await page
+        .locator('.latest')
+        .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+    )
+    assert.ok(await page.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    if (width === 1440) await page.screenshot({ path: 'overview.jpg', quality: 94 })
+    await button('Previous quarter hour').click()
+    assert.equal(await page.locator('input[type=range]').inputValue(), '94')
+    await page.locator('.latest').click()
+    assert.equal(await page.locator('input[type=range]').inputValue(), '95')
+    await nav.getByText('Offshore wind').click()
+    await button('Find a plant').click()
+    await page.getByRole('textbox').fill('Nordergruende')
+    await page.getByRole('textbox').press('Enter')
+    await page.getByText('Installed capacity').waitFor()
+    assert.match(page.url(), /plant=Nordergr/)
+    const marker = await page.locator('.site.selected').boundingBox()
+    if (width <= 740)
+      assert.ok(marker.y + marker.height < (await page.locator('aside').boundingBox()).y)
+    await nav.getByText('Cross-border').click()
+    await page.locator('.exchange').first().click()
+    assert.equal(await page.locator('.bdetail').count(), 1)
+    await page.locator('.language').click()
+    await nav.getByText('Übersicht').click()
+    await button('Daten und Methode').click()
+    await page.getByText('Offshore-Datenprüfung').waitFor()
+    await page.keyboard.press('Escape')
+    assert.deepEqual(errors, [])
+    await page.close()
+    console.log(width, height, 'OK')
+  }
+  const offline = await browser.newPage()
+  await offline.route('https://**', (route) => route.abort())
+  await offline.goto(destination)
+  await offline.locator('.age.old').waitFor({ state: 'attached' })
+  await offline.locator('.exchange').first().waitFor()
+  console.log('Offline data fallback OK')
+} finally {
+  await browser.close()
+}

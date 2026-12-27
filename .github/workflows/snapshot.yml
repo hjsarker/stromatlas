@@ -1,0 +1,40 @@
+name: Refresh recovery data
+on:
+  schedule:
+    - cron: '21 2,14 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'api/grid.mjs'
+      - '.github/workflows/snapshot.yml'
+permissions:
+  contents: write
+concurrency: stromatlas-backup
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
+      - name: Fetch and validate an independent snapshot
+        run: node scripts/snapshot.mjs "$RUNNER_TEMP/grid.json"
+      - name: Update only the recovery branch
+        run: |
+          if git ls-remote --exit-code origin refs/heads/snapshots; then
+            git fetch --depth=1 origin refs/heads/snapshots
+            git switch -c snapshots FETCH_HEAD
+          else
+            git switch --orphan snapshots
+          fi
+          cp "$RUNNER_TEMP/grid.json" grid.json
+          printf '%s\n' 'StromAtlas recovery snapshot. Bundesnetzagentur | SMARD.de and Fraunhofer ISE | Energy-Charts.info (CC BY 4.0). See the main branch for units and processing.' > README.md
+          git add grid.json README.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --cached --quiet || git commit -m "Refresh verified electricity readings"
+          git push origin HEAD:refs/heads/snapshots

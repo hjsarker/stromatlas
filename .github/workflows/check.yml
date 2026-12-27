@@ -1,0 +1,29 @@
+name: Check and capture StromAtlas
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-audit --no-fund
+      - run: npm test && npm run build
+      - run: npm install --no-save playwright@1.58.2 && npx playwright install --with-deps chromium
+      - name: Check responsive layout, navigation and offline fallback
+        run: |
+          python3 -m http.server 8765 -d dist --bind 127.0.0.1 &
+          node tests/browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stromatlas-overview
+          path: overview.jpg
+          retention-days: 7
