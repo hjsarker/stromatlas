@@ -77,10 +77,10 @@ test('a late source cannot erase a complete earlier release for that interval', 
   )
 })
 test('short border lag synchronizes readings, prolonged outage releases national data', () => {
-  const s = { rows: [row(ts), { ...row(ts + 5 * step), b: null }] }
+  const s = { rows: [row(ts), { ...row(ts + 8 * step), b: null }] }
   assert.equal(latest(s).t, ts)
-  s.rows.push({ ...row(ts + 7 * step), b: null })
-  assert.equal(latest(s).t, ts + 7 * step)
+  s.rows.push({ ...row(ts + 13 * step), b: null })
+  assert.equal(latest(s).t, ts + 13 * step)
   const a = windowFor(s)
   assert.equal(a.length, 96)
   assert.equal(wind(a.at(-2)), null)

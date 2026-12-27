@@ -64,7 +64,7 @@ export function latest(s: Snapshot) {
   const national = s.rows.filter(readable)
   const end = national.at(-1)!
   // A small lag keeps the map synchronized. A long border outage must not freeze generation.
-  return national.findLast((r) => r.b && r.t >= end.t - 6 * quarter) ?? end
+  return national.findLast((r) => r.b && r.t >= end.t - 12 * quarter) ?? end
 }
 export function windowFor(s: Snapshot) {
   const end = latest(s).t

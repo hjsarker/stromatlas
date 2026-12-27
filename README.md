@@ -20,7 +20,7 @@ I built this as an independent project with public data. It uses no employer sys
 
 The Node function in [api/grid.mjs](api/grid.mjs) fetches public quarter-hourly observations with bounded retries, aligns the series in UTC, and validates units, gaps, regional totals and border signs. A short CDN cache shares responses across visitors. The browser refreshes every five minutes while visible, on reconnect and on returning to the tab. A late response cannot move the user back to an older interval. Replay freezes the chosen window until the user returns to Latest.
 
-Wind and demand anchor the timeline. The newest aligned interval with a complete border feed is preferred if it is within 90 minutes of national readings. Otherwise the national view advances without arrows. For missing generation categories the total stays hidden. Generation and load use different reporting boundaries, so they need not balance exactly against exchange.
+Wind and demand anchor the timeline. The newest aligned interval with a complete border feed is preferred if it is within three hours of national readings. Otherwise the national view advances without arrows. For missing generation categories the total stays hidden. Generation and load use different reporting boundaries, so they need not balance exactly against exchange.
 
 If the endpoint is unavailable, the browser checks a second snapshot fetched independently by GitHub Actions, retains its last validated local copy and has a packaged historical fallback. The map labels older readings and shows their interval. The recovery job only publishes validated data on the separate snapshots branch. Its schedule is independent of normal in-app updates.
 

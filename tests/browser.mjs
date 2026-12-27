@@ -61,9 +61,26 @@ try {
     console.log(width, height, 'OK')
   }
   const offline = await browser.newPage()
-  await offline.route('https://**', (route) => route.abort())
+  const failed = []
+  await offline.route(
+    (url) => url.protocol === 'https:',
+    (route) => {
+      failed.push(new URL(route.request().url()).hostname)
+      return route.abort('failed')
+    },
+  )
   await offline.goto(destination)
-  await offline.locator('.age.old').waitFor({ state: 'attached' })
+  await offline
+    .getByText('Saved data', { exact: true })
+    .waitFor({ state: 'attached', timeout: 8000 })
+    .catch(async (e) => {
+      console.error('Attempted sources:', failed, await offline.locator('header').innerText())
+      throw e
+    })
+  assert.ok(
+    failed.includes('stromatlas-hjsarker.vercel.app') &&
+      failed.includes('raw.githubusercontent.com'),
+  )
   await offline.locator('.exchange').first().waitFor()
   console.log('Offline data fallback OK')
 } finally {

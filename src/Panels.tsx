@@ -640,6 +640,25 @@ export function Method({
           <RefreshCw className={status === 'updating' ? 'spin' : ''} />
         </button>
       </div>
+      <div className="timings">
+        <h3>{t('Latest available intervals', 'Letzte verfügbare Intervalle')}</h3>
+        {[
+          [t('Grid demand', 'Netzlast'), snapshot.rows.findLast((r) => r.l != null)],
+          [t('Wind generation', 'Windstrom'), snapshot.rows.findLast((r) => wind(r) != null)],
+          [t('Solar', 'Solar'), snapshot.rows.findLast((r) => r.m[2] != null)],
+          [t('Border flows', 'Grenzflüsse'), snapshot.rows.findLast((r) => r.b != null)],
+        ].map(([label, reading]) => {
+          const item = reading as Row | undefined
+          return (
+            <div key={String(label)} className="row">
+              <span>{String(label)}</span>
+              <b>
+                {item ? stamp(item.t, true, de) + ' ' + zone(item.t) : t('Pending', 'Ausstehend')}
+              </b>
+            </div>
+          )
+        })}
+      </div>
       {total(row.m) == null && (
         <p className="notice">
           {t(
@@ -670,8 +689,8 @@ export function Method({
         </a>{' '}
         · CC BY 4.0.{' '}
         {t(
-          'Each arrow represents the net physical exchange with one country. Routes and endpoints are schematic. The map uses the latest common interval within 90 minutes of national wind and load. Older border data are hidden.',
-          'Jeder Pfeil zeigt den physikalischen Saldo je Land. Die Routen sind schematisch. Die jüngste gemeinsame Viertelstunde darf höchstens 90 Minuten hinter Wind und Last liegen. Ältere Grenzdaten werden ausgeblendet.',
+          'Each arrow represents the net physical exchange with one country. Routes and endpoints are schematic. The map uses the latest common interval within three hours of national wind and load. Older border data are hidden.',
+          'Jeder Pfeil zeigt den physikalischen Saldo je Land. Die Routen sind schematisch. Die jüngste gemeinsame Viertelstunde darf höchstens drei Stunden hinter Wind und Last liegen. Ältere Grenzdaten werden ausgeblendet.',
         )}
       </p>
       <h3>{t('Offshore data check', 'Offshore-Datenprüfung')}</h3>
