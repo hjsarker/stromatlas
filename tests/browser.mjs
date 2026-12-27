@@ -75,6 +75,11 @@ try {
     await page.locator('.turbine').first().waitFor({ state: 'visible', timeout: 5000 })
     assert.equal(await page.locator('.turbine').count(), 18)
     await page.getByText('No model value for this hour.', { exact: true }).waitFor()
+    if (width <= 740) {
+      const windBox = await page.locator('.wind-sea').boundingBox()
+      const footer = await page.locator('footer').boundingBox()
+      assert.ok(windBox.y + windBox.height <= footer.y)
+    }
     await button('Zoom out').click()
     await button('Reset map').click()
     assert.equal(await page.locator('.turbine').count(), 18)
