@@ -1,0 +1,1 @@
+Bundesnetzagentur, Marktstammdatenregister (MaStR), https://www.marktstammdatenregister.de/MaStR/Datendownload, dl-de/by-2-0 https://www.govdata.de/dl-de/by-2-0. Grouped wind capacity and rounded locations. The date field gives the source edition.
