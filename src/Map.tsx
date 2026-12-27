@@ -359,7 +359,7 @@ export function AtlasMap({
   const left = mobile ? 0 : Math.min(372, Math.max(282, w * 0.29))
   const right = mobile ? 0 : 55
   const x0 = left + (w - left - right) / 2,
-    y0 = mobile && plant ? h * 0.245 : h / 2
+    y0 = h / 2
   const factor = Math.max(
     1,
     ocean
@@ -379,7 +379,7 @@ export function AtlasMap({
     ? clamp(
         Math.min(
           ((w - left - right) * (mobile ? 0.33 : 0.31)) / spreadX,
-          (h * (mobile ? 0.115 : 0.31)) / spreadY,
+          (h * (mobile ? 0.255 : 0.31)) / spreadY,
         ) / factor,
         1.3,
         96,

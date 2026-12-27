@@ -1,6 +1,38 @@
 import { readFileSync } from 'node:fs'
-// Use the packaged edition for stable weather locations. New farms wait for a matching grid cell.
-const farms = JSON.parse(readFileSync(new URL('../public/fleet.json', import.meta.url), 'utf8')).sea
+const bundled = JSON.parse(readFileSync(new URL('../public/fleet.json', import.meta.url), 'utf8'))
+const registerURL = 'https://raw.githubusercontent.com/hjsarker/stromatlas/snapshots/fleet.json'
+// Newly registered wind farms get weather without a code release.
+export async function weatherLocations(read = fetch) {
+  try {
+    const response = await read(registerURL, { signal: AbortSignal.timeout(2400) })
+    if (!response.ok) return bundled.sea
+    const d = await response.json()
+    if (
+      d?.version === 1 &&
+      /^20\d{6}$/.test(d.date) &&
+      d.date > bundled.date &&
+      Array.isArray(d.sea) &&
+      d.sea.length >= 28 &&
+      d.sea.length < 200 &&
+      d.sea.every(
+        (row) =>
+          Array.isArray(row) &&
+          typeof row[0] === 'string' &&
+          row[0].length > 0 &&
+          row[0].length < 120 &&
+          Number.isFinite(row[1]) &&
+          row[1] > 4.8 &&
+          row[1] < 15.5 &&
+          Number.isFinite(row[2]) &&
+          row[2] > 53.25 &&
+          row[2] < 56.4,
+      ) &&
+      new Set(d.sea.map((row) => row[0])).size === d.sea.length
+    )
+      return d.sea
+  } catch {}
+  return bundled.sea
+}
 const HOUR = 3600000
 let last, pending
 export function alignWind(farm, loc) {
@@ -37,6 +69,7 @@ export function alignWind(farm, loc) {
   return { name: farm[0], lat: loc.latitude, lon: loc.longitude, series }
 }
 export async function collectWind(read = fetch) {
+  const farms = await weatherLocations(read)
   const groups = []
   for (let i = 0; i < farms.length; i += 9) groups.push(farms.slice(i, i + 9))
   const batches = await Promise.allSettled(

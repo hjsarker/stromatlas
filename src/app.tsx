@@ -39,7 +39,7 @@ import {
   type Row,
   type Snapshot,
 } from './data'
-import { sites, Sites, useRegister, code, type Site } from './sites'
+import { Sites, useRegister, code, type Site } from './sites'
 import './style.css'
 
 function Timeline({
@@ -202,7 +202,7 @@ const initial = new URLSearchParams(location.search)
 const route = initial.get('view')
 const startView: View =
   route === 'offshore' || route === 'borders' || route === 'market' ? route : 'grid'
-const place = sites.find((s) => s.name === initial.get('plant')) ?? null
+const place = startView === 'grid' || startView === 'offshore' ? initial.get('plant') : null
 const neighbour = code.indexOf(initial.get('border') ?? '')
 const copyUrl = (view: View, de: boolean, plant: Site | null, border: number | null) => {
   const link = new URL(location.href)
@@ -224,8 +224,9 @@ function App() {
   const [dialog, open] = useState<'sources' | 'search' | 'share' | 'history' | 'districts' | null>(
     null,
   )
-  const [chosen, details] = useState<Site | null>(place)
-  const detail = fleet.find((p) => p.name === chosen?.name) ?? chosen
+  // A shared link can name a park added after the packaged register was built.
+  const [chosen, details] = useState(neighbour < 0 ? place : null)
+  const detail = fleet.find((p) => p.name === chosen) ?? null
   const [border, focus] = useState<number | null>(neighbour >= 0 ? neighbour : null)
   const [expanded, sheet] = useState(!!place || neighbour >= 0)
   const [playing, setPlay] = useState(false)
@@ -292,7 +293,7 @@ function App() {
   function pick(s: Site) {
     setView(s.kind === 'sea' ? 'offshore' : 'grid')
     focus(null)
-    details(s)
+    details(s.name)
     open(null)
     sheet(true)
   }

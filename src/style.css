@@ -2184,12 +2184,21 @@ header .actions {
   .clock strong svg {
     width: 11px;
   }
+  .space:has(.expanded.show-detail) .map {
+    bottom: min(56%, 440px);
+  }
+  .map:has(.layer-menu) {
+    overflow: visible;
+  }
   .scale-strip {
     left: 10px;
-    bottom: 57%;
+    bottom: 22px;
   }
   .site.cluster span {
     font-size: 10px;
+    max-width: calc(100vw - 182px);
+    overflow: hidden;
+    text-overflow: ellipsis;
     top: 1px;
   }
   .market-inner {
@@ -2287,5 +2296,23 @@ header .actions {
   }
   .clock strong svg {
     display: none;
+  }
+}
+@media (max-width: 740px) and (max-height: 705px) {
+  .space:has(.expanded.show-detail) .nav-tools {
+    bottom: 6px;
+  }
+  .space:has(.expanded.show-detail) .nav-tools button {
+    height: 27px;
+  }
+}
+@media (max-width: 740px) and (max-height: 595px) {
+  .space:has(.expanded.show-detail) .nav-tools {
+    display: flex;
+    right: 7px;
+  }
+  .space:has(.expanded.show-detail) .nav-tools button + button {
+    border-left: 1px solid var(--rule);
+    border-top: 0;
   }
 }

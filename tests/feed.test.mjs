@@ -126,7 +126,7 @@ test('network coordinates and transfer factors are finite', () => {
 
 import { marketStats, forecast, field } from '../src/data.ts'
 import { frequencyAt } from '../api/grid.mjs'
-import { alignWind } from '../api/wind.mjs'
+import { alignWind, weatherLocations } from '../api/wind.mjs'
 test('day-ahead prices keep their units, zero and negative intervals', () => {
   const values = smard(
     [
@@ -216,6 +216,20 @@ test('offshore weather must match site, unit and hour, retaining calm conditions
   assert.deepEqual(alignWind(['test', 7, 54], weather).series, [[ts, 0, 0]])
   assert.equal(alignWind(['test', 12, 54], weather), null)
   assert.equal(alignWind(['test', 7, 54], { ...weather, hourly_units: {} }), null)
+})
+test('weather picks up new offshore locations and falls back on invalid or unavailable register data', async () => {
+  const d = JSON.parse(readFileSync('public/fleet.json'))
+  const next = { ...d, date: '20991231', sea: [...d.sea, ['New location', 7.5, 54.2]] }
+  const read = async () => ({ ok: true, json: async () => next })
+  assert.equal((await weatherLocations(read)).at(-1)[0], 'New location')
+  next.sea.at(-1)[2] = 0
+  assert.deepEqual(await weatherLocations(read), d.sea)
+  assert.deepEqual(
+    await weatherLocations(async () => {
+      throw Error('unavailable')
+    }),
+    d.sea,
+  )
 })
 test('registry has attributed aggregates and individual offshore coordinates', () => {
   const data = JSON.parse(readFileSync('public/fleet.json'))
