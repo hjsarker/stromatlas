@@ -8,7 +8,9 @@ try {
   for (const [width, height] of [
     [1440, 900],
     [1280, 720],
+    [1024, 800],
     [768, 1024],
+    [430, 932],
     [390, 844],
     [360, 740],
   ]) {
@@ -22,6 +24,8 @@ try {
         headers: { 'Access-Control-Allow-Origin': '*' },
       }),
     )
+    await page.route('**/api/wind', (r) => r.abort())
+    await page.route('**/snapshots/fleet.json', (r) => r.abort())
     await page.goto(destination)
     const nav = page.locator('nav')
     const button = (name) => page.getByRole('button', { name, exact: true })
@@ -39,12 +43,36 @@ try {
     assert.equal(await page.locator('input[type=range]').inputValue(), '94')
     await page.locator('.latest').click()
     assert.equal(await page.locator('input[type=range]').inputValue(), '95')
+    await button('Choose replay window').click()
+    await page.getByText('6 days earlier', { exact: true }).click()
+    assert.equal(await page.locator('.clock span').innerText(), 'Replay')
+    await nav.getByText('Market', { exact: true }).click()
+    await page.getByText('Offshore capture price', { exact: true }).waitFor()
+    await page.locator('.plot-select').press('Home')
+    assert.equal(await page.locator('.history input').inputValue(), '0')
+    assert.ok(await page.locator('.market').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('.market .export').click(),
+    ])
+    const csv = readFileSync(await download.path(), 'utf8')
+      .trim()
+      .split(/\r?\n/)
+    assert.equal(csv.length, 97)
+    assert.equal(csv[0].split(',').length, csv[1].split(',').length)
+    await page.locator('.latest').click()
+    await nav.getByText('Overview').click()
+    await button('Map layers').click()
+    await page.getByRole('switch', { name: 'Onshore wind by district' }).click()
+    assert.ok((await page.locator('.site.wind').count()) > 0)
+    await button('Close').click()
     await nav.getByText('Offshore wind').click()
     await button('Find a plant').click()
     await page.getByRole('textbox').fill('Nordergruende')
     await page.getByRole('textbox').press('Enter')
     await page.getByText('Installed capacity').waitFor()
     assert.match(page.url(), /plant=Nordergr/)
+    assert.equal(await page.locator('.turbine').count(), 18)
     const marker = await page.locator('.site.selected').boundingBox()
     if (width <= 740)
       assert.ok(marker.y + marker.height < (await page.locator('aside').boundingBox()).y)
@@ -52,6 +80,7 @@ try {
     await page.locator('.exchange').first().click()
     assert.equal(await page.locator('.bdetail').count(), 1)
     await page.locator('.language').click()
+    assert.ok(await page.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
     await nav.getByText('Übersicht').click()
     await button('Daten und Methode').click()
     await page.getByText('Offshore-Datenprüfung').waitFor()

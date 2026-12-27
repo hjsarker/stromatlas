@@ -1,4 +1,7 @@
 export type Point = [number, number]
+import fleetJSON from '../public/fleet.json'
+import { createContext, useEffect, useState } from 'react'
+
 type Source = 'sea' | 'hydro' | 'coal' | 'gas' | 'solar' | 'wind'
 export type Site = {
   name: string
@@ -7,63 +10,16 @@ export type Site = {
   mw: number
   count?: number
   ref: string
+  hub?: number | null
+  rotor?: number | null
+  units?: Point[]
+  register?: string
 }
-const offshore = 'https://de.wikipedia.org/wiki/Liste_der_deutschen_Offshore-Windparks'
-const farms: [string, number, number, number, number, string?][] = [
-  [
-    'Nordergründe',
-    8.167,
-    53.833,
-    110.7,
-    18,
-    'https://www.skybornrenewables.com/articles/newsroom/skyborn-incommodities-nordergruende-ppa',
-  ],
-  ['Amrumbank West', 7.8, 54.5, 302.4, 80],
-  [
-    'He Dreiht',
-    6.186,
-    54.365,
-    960,
-    64,
-    'https://www.enbw.com/unternehmen/themen/windkraft/offshore-windpark-he-dreiht/',
-  ],
-  ['Borkum Riffgrund 3', 6.234, 54.047, 913, 83],
-  ['Arkona', 14.121, 54.782, 384, 60],
-  ['Baltic 1', 12.651, 54.609, 48.3, 21],
-  ['Baltic 2', 13.162, 54.982, 288, 80],
-  ['Baltic Eagle', 13.855, 54.83, 476.25, 50],
-  ['Wikinger', 14.068, 54.834, 353.5, 70],
-  ['Arcadis Ost 1', 13.643, 54.823, 257.2, 27],
-  ['DanTysk', 7.175, 55.15, 302.4, 80],
-  ['Sandbank', 6.85, 55.183, 288, 72],
-  ['Butendiek', 7.75, 54.9, 288, 80],
-  ['BARD Offshore 1', 5.975, 54.358, 400, 80],
-  ['Riffgat', 6.48, 53.69, 113.4, 30],
-  ['Borkum Riffgrund 1', 6.55, 53.967, 312, 78],
-  ['Borkum Riffgrund 2', 6.496, 53.956, 464.8, 56],
-  ['Global Tech I', 6.358, 54.5, 400, 80],
-  ['Meerwind Süd/Ost', 7.683, 54.383, 288, 80],
-  ['Nordsee Ost', 7.683, 54.433, 295.2, 48],
-  ['Gode Wind 1', 7.033, 54.067, 346, 55],
-  ['Gode Wind 2', 7.017, 54.05, 264, 42],
-  ['Gode Wind 3', 7.11, 54.037, 242, 23],
-  ['Nordsee One', 6.8, 53.967, 332.1, 54],
-  ['Veja Mate', 5.871, 54.317, 402, 67],
-  ['Deutsche Bucht', 5.799, 54.305, 260.4, 31],
-  ['Merkur Offshore', 6.55, 54.033, 396, 66],
-  ['Hohe See', 6.317, 54.433, 521.85, 71],
-  ['Albatros', 6.4, 54.5, 117.6, 16],
-  ['Kaskasi', 7.695, 54.489, 342, 38],
-]
-export const sites: Site[] = [
-  ...farms.map(([name, x, y, mw, count, ref]): Site => ({
-    name,
-    pt: [x, y],
-    kind: 'sea',
-    mw,
-    count,
-    ref: ref || offshore,
-  })),
+type District = [string, number, number, number, number]
+type Park = [...District, number | null, number | null, Point[]]
+export type Register = { version: number; date: string; sea: Park[]; land: District[] }
+const registerURL = 'https://www.marktstammdatenregister.de/MaStR/Datendownload'
+const inland: Site[] = [
   {
     name: 'Niederaußem K',
     pt: [6.67, 50.99],
@@ -100,6 +56,92 @@ export const sites: Site[] = [
     ref: 'https://www.enbw.com/media/downloadcenter-konzern/geschaeftsberichte/enbw-geschaeftsbericht-2008.pdf#page=22',
   },
 ]
+function locations(d: Register) {
+  const sea = d.sea.map(([name, x, y, count, mw, hub, rotor, units]): Site => ({
+    name,
+    kind: 'sea',
+    pt: [x, y],
+    count,
+    mw,
+    hub,
+    rotor,
+    units,
+    ref: registerURL,
+    register: d.date,
+  }))
+  const land = d.land
+    .map(([name, x, y, count, mw]): Site => ({
+      name,
+      kind: 'wind',
+      pt: [x, y],
+      count,
+      mw,
+      ref: registerURL,
+      register: d.date,
+    }))
+    .sort((a, b) => b.mw - a.mw)
+  return [...sea, ...inland, ...land]
+}
+const seed = fleetJSON as unknown as Register
+export const sites = locations(seed)
+export const Sites = createContext(sites)
+const finite = (v: unknown, min: number, max: number) =>
+  typeof v === 'number' && v >= min && v <= max
+export function validRegister(d: Register) {
+  const nameOK = (n: string) => typeof n === 'string' && n.length > 0 && n.length < 120
+  const pointOK = ([x, y]: Point) => finite(x, 4.8, 15.5) && finite(y, 47, 56.5)
+  const valid = (r: District | Park) =>
+    Array.isArray(r) &&
+    nameOK(r[0]) &&
+    pointOK([r[1], r[2]]) &&
+    Number.isInteger(r[3]) &&
+    finite(r[3], 2, 5000) &&
+    finite(r[4], 0, 20000)
+  return (
+    d?.version === 1 &&
+    /^20\d{6}$/.test(d.date) &&
+    Array.isArray(d.sea) &&
+    Array.isArray(d.land) &&
+    d.sea.length >= 28 &&
+    d.sea.length < 200 &&
+    d.land.length >= 200 &&
+    d.land.length < 600 &&
+    d.land.every(valid) &&
+    d.sea.every(
+      (r) =>
+        valid(r) &&
+        r.slice(5, 7).every((n) => n == null || finite(n, 1, 400)) &&
+        r[7]?.length === r[3] &&
+        r[7].every(pointOK),
+    ) &&
+    new Set([...d.sea, ...d.land].map((r) => r[0])).size === d.sea.length + d.land.length
+  )
+}
+export function useRegister() {
+  const [all, update] = useState(sites)
+  useEffect(() => {
+    let active = true
+    const check = async () => {
+      try {
+        const response = await fetch(
+          'https://raw.githubusercontent.com/hjsarker/stromatlas/snapshots/fleet.json',
+          { credentials: 'omit', signal: AbortSignal.timeout(11000) },
+        )
+        if (!response.ok) return
+        const d = await response.json()
+        if (active && validRegister(d) && d.date > seed.date)
+          update((prev) => (d.date > (prev[0]?.register ?? '') ? locations(d) : prev))
+      } catch {}
+    }
+    check()
+    const timer = window.setInterval(check, 86400000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [])
+  return all
+}
 export const code = ['AT', 'BE', 'CZ', 'DK', 'FR', 'LU', 'NL', 'NO', 'PL', 'SE', 'CH']
 export const countries = [
   'Austria',

@@ -1584,3 +1584,708 @@ dialog .plantlist {
   font-weight: 550;
   color: #ecf6fb;
 }
+/* The map, price and offshore views share a single timeline. */
+.hz {
+  gap: 6px;
+  color: var(--teal);
+  font-size: 12px;
+  white-space: nowrap;
+  margin-right: 8px;
+}
+.hz svg {
+  width: 15px;
+  height: 15px;
+}
+nav {
+  margin-left: 1.75vw;
+  gap: 22px;
+}
+header .actions {
+  gap: 5px;
+}
+.clock {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 9px;
+}
+.clock span {
+  display: block;
+}
+.clock strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.clock-icon,
+.clock strong svg {
+  color: var(--teal);
+}
+.clock:hover strong,
+.period-btn:hover {
+  color: var(--teal);
+}
+.clock strong svg {
+  display: inline;
+}
+.windows p {
+  color: var(--mute);
+  font-size: 12px;
+}
+.windows button {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  text-align: left;
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--rule);
+  padding: 13px 3px;
+}
+.windows button div {
+  flex: 1;
+}
+.windows b {
+  display: block;
+  margin-bottom: 4px;
+}
+.windows small {
+  color: var(--mute);
+  font-size: 11px;
+}
+.windows button[aria-pressed='true'],
+.windows button:hover,
+.up {
+  color: var(--teal);
+}
+.windows p:last-child {
+  margin-top: 14px;
+}
+.market-link {
+  z-index: 1;
+  position: absolute;
+  right: 22px;
+  top: 76px;
+  padding: 13px 16px;
+  display: grid;
+  min-width: 151px;
+  gap: 6px;
+  text-align: left;
+  justify-content: stretch;
+  box-shadow: none;
+  background: #0b1a28e8;
+  border-radius: 12px;
+}
+.market-link:hover {
+  border-color: var(--teal);
+  background: #102738;
+}
+.market-link span {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--mute);
+}
+.market-link svg {
+  color: var(--in);
+}
+.market-link strong {
+  font-weight: 620;
+  font-size: 21px;
+}
+.market-link small {
+  font-size: 11px;
+  color: var(--mute);
+  font-weight: 500;
+}
+.market-link span:last-child {
+  font-size: 10px;
+}
+.site.wind i {
+  color: var(--in);
+  width: var(--pin);
+  height: var(--pin);
+  border-color: #95dcff;
+  box-shadow:
+    0 0 0 3px #4baaff21,
+    0 0 9px #67caff4a;
+  background: #358ed4be;
+}
+.turbine {
+  position: absolute;
+  transform: translate(-50%, -40%);
+  pointer-events: none;
+  color: var(--teal);
+  filter: drop-shadow(0px 0px 4px #55f8c46b);
+  display: grid;
+  place-items: center;
+}
+.turbine svg {
+  width: 100%;
+  height: 100%;
+  animation-delay: inherit;
+}
+.turbine svg g {
+  animation-delay: inherit;
+}
+.turbine i {
+  height: 100%;
+  width: 100%;
+  border-radius: 50%;
+  background: var(--teal);
+}
+.site.cluster {
+  height: 26px;
+  filter: none;
+}
+.site.cluster span {
+  top: 0;
+  pointer-events: none;
+  color: var(--ink);
+  border-color: #328678;
+  box-shadow: 0 0 14px #102e3566;
+}
+.scale-strip {
+  position: absolute;
+  color: var(--mute);
+  text-align: center;
+  bottom: 40px;
+  left: calc(50% + 140px);
+  pointer-events: none;
+  border-bottom: 2px solid #a6c5d5;
+  white-space: nowrap;
+  font-size: 11px;
+  padding: 3px 0;
+}
+.layer-menu {
+  z-index: 5;
+  overscroll-behavior: contain;
+}
+.toptools:has(.on) {
+  z-index: 4;
+}
+.toptools:has(.on) + .nav-tools {
+  opacity: 0.22;
+}
+.space:has(.on) .market-link {
+  visibility: hidden;
+}
+.forecast-block {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  border-radius: 11px;
+  margin: 0 0 20px;
+  padding: 11px 12px;
+  border: 1px solid #274657;
+  background: #102634;
+  gap: 6px;
+}
+.forecast-block:hover {
+  border-color: var(--teal);
+}
+.forecast-block span {
+  display: block;
+  color: var(--mute);
+  font-size: 11px;
+}
+.forecast-block strong {
+  font-size: 15px;
+  font-weight: 600;
+  display: block;
+  margin-top: 3px;
+}
+.down {
+  color: #ffb77a;
+}
+.pills {
+  display: flex;
+  gap: 3px;
+  background: #091621;
+  padding: 3px;
+  border-radius: 9px;
+  margin: 10px 0;
+  border: 1px solid var(--rule);
+}
+.pills button {
+  height: 29px;
+  font-size: 12px;
+  color: var(--mute);
+  flex: 1;
+  border-radius: 6px;
+}
+.pills button[aria-pressed='true'] {
+  color: var(--teal);
+  background: #18333d;
+}
+.sum-farms {
+  color: #b4c6d6;
+  font-size: 12px;
+  margin: 10px 0;
+}
+.metrics h3 small {
+  font-size: 12px;
+  color: var(--teal);
+  font-weight: 500;
+}
+.plantlist .kind-label {
+  font-size: 10px;
+  font-weight: 450;
+  color: var(--mute);
+}
+.muted small {
+  font-size: 12px;
+}
+.wind-sea,
+.freq-note {
+  padding: 14px 15px;
+  border-radius: 11px;
+  border: 1px solid #28465a;
+  background: linear-gradient(122deg, #103141, #10202f);
+  margin: 14px 0;
+  font-size: 13px;
+}
+.wind-sea .row span,
+.wind-speed div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.wind-sea a,
+.wind-sea small,
+.freq-note p,
+.freq-note small {
+  font-size: 11px;
+  color: var(--mute);
+}
+.wind-speed {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 10px 0 5px;
+}
+.wind-speed strong {
+  font-size: 24px;
+  letter-spacing: -0.7px;
+  font-weight: 620;
+}
+.wind-speed strong small {
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.wind-speed div,
+.wind-sea svg,
+.freq-note b {
+  color: var(--teal);
+}
+.freq-note p,
+.freq-note div {
+  margin-top: 6px;
+}
+.specs {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--mute);
+}
+.specs span {
+  display: flex;
+  justify-content: space-between;
+}
+.specs b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.export-row {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 14px;
+  font-size: 13px;
+}
+.tool.export,
+.period-btn {
+  font-size: 12px;
+  width: auto;
+  padding: 0 13px;
+  height: 35px;
+  white-space: nowrap;
+}
+.tool.export svg,
+.period-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.market {
+  height: 100%;
+  overflow: auto;
+  background: radial-gradient(ellipse at 30% 0%, #133445, #091a29 52%, #08151f);
+  scrollbar-width: thin;
+}
+.market-inner {
+  max-width: 1450px;
+  padding: clamp(16px, 2.4vh, 30px) 5%;
+  margin: 0 auto;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(13px, 2.25vh, 26px);
+}
+.market-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.market-head h1 {
+  font-size: clamp(22px, 2.25vw, 34px);
+  line-height: 1.2;
+  letter-spacing: -0.045em;
+  font-weight: 600;
+  margin: 6px 0 0;
+}
+.market-head > div:last-child,
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.eyebrow {
+  color: var(--teal);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  font-size: 11px;
+  font-weight: 620;
+}
+.stat-set {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.stat-set > div {
+  background: #0f2231;
+  border: 1px solid #283f50;
+  padding: clamp(12px, 1.9vh, 20px) clamp(10px, 1.35vw, 22px);
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+}
+.stat-set > div:nth-child(2) {
+  background: #103034;
+  border-color: #235454;
+}
+.stat-set > div:nth-child(2) strong {
+  color: var(--teal);
+}
+.stat-set span {
+  font-size: clamp(11px, 1vw, 14px);
+  color: #b4c7d7;
+}
+.stat-set strong {
+  font-size: clamp(22px, 2.1vw, 32px);
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  font-weight: 580;
+}
+.market small {
+  letter-spacing: 0;
+  font-size: 12px;
+  color: var(--mute);
+  font-weight: 500;
+}
+.charts {
+  padding: 18px 24px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 296px;
+  gap: 11px;
+  --gutter: 64px;
+}
+.charts .row button {
+  font-size: 13px;
+}
+.charts .row svg,
+.market-note svg {
+  color: var(--teal);
+  flex: none;
+}
+.plots {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 18px;
+  flex: 1;
+}
+.plot {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.plot-title {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  color: #c4d2e0;
+  font-size: 13px;
+}
+.plot-title span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plot-title strong,
+.plot-title b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.plot-title i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.plot-title .forecast-name {
+  margin-left: auto;
+  font-size: 12px;
+}
+.forecast-name i {
+  height: 2px;
+  width: 13px;
+  border-top: 2px dashed #f4d28c;
+}
+.plot-body {
+  flex: 1;
+  position: relative;
+  margin-left: var(--gutter);
+}
+.plot-body svg {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+}
+.axis {
+  position: absolute;
+  left: calc(-1 * var(--gutter));
+  width: calc(var(--gutter) - 8px);
+  top: -5px;
+  bottom: -5px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  color: var(--mute);
+  font-size: 11px;
+}
+.plot-select {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--gutter);
+  width: calc(100% - var(--gutter));
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.plots:focus-within {
+  outline: 1px solid #529d9b;
+  outline-offset: 3px;
+}
+.chart-ticks {
+  display: flex;
+  justify-content: space-between;
+  color: var(--mute);
+  margin-left: var(--gutter);
+  font-size: 11px;
+}
+.market-note {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #b1c8d7;
+}
+@media (min-width: 741px) and (max-width: 1320px) {
+  .hz {
+    display: none;
+  }
+  nav {
+    margin-left: 0;
+    gap: 16px;
+  }
+  .market-link {
+    right: 12px;
+    min-width: 126px;
+    padding: 10px 12px;
+  }
+  .market-link strong {
+    font-size: 18px;
+  }
+}
+@media (min-width: 741px) and (max-width: 1020px) {
+  .market-link {
+    display: none;
+  }
+  header nav svg,
+  .share span {
+    display: none;
+  }
+  .share {
+    background: transparent;
+    width: 32px;
+    padding: 0;
+    border: none;
+  }
+  nav {
+    gap: 13px;
+  }
+  nav button {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .market-inner {
+    padding: 16px;
+  }
+  .stat-set > div {
+    padding: 12px;
+  }
+}
+@media (max-height: 620px) {
+  .market-link {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  header nav {
+    gap: 0;
+    margin-left: 0;
+  }
+  nav button {
+    font-size: 12px;
+  }
+  header nav svg,
+  .market-link,
+  .clock-icon,
+  .hz {
+    display: none;
+  }
+  .clock strong {
+    gap: 3px;
+  }
+  .clock {
+    gap: 0;
+    justify-content: center;
+    text-align: center;
+    line-height: 1.4;
+  }
+  .clock strong svg {
+    width: 11px;
+  }
+  .scale-strip {
+    left: 10px;
+    bottom: 57%;
+  }
+  .site.cluster span {
+    font-size: 10px;
+    top: 1px;
+  }
+  .market-inner {
+    padding: 13px;
+    gap: 12px;
+  }
+  .market-head h1 {
+    font-size: 20px;
+  }
+  .market-head .period-btn {
+    display: none;
+  }
+  .eyebrow {
+    font-size: 9.5px;
+    gap: 6px;
+    letter-spacing: 1px;
+  }
+  .stat-set {
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+  .stat-set > div {
+    padding: 10px;
+    gap: 5px;
+    border-radius: 9px;
+  }
+  .stat-set span {
+    line-height: 1.25;
+    font-size: 11px;
+  }
+  .stat-set strong {
+    font-size: 21px;
+  }
+  .market small {
+    font-size: 10px;
+  }
+  .charts {
+    padding: 11px;
+    --gutter: 44px;
+    gap: 11px;
+    min-height: 265px;
+  }
+  .charts .row button {
+    font-size: 11px;
+    gap: 5px;
+  }
+  .plot-title {
+    font-size: 10.5px;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .plot-title .forecast-name {
+    font-size: 10px;
+    gap: 3px;
+  }
+  .plot-title i {
+    height: 6px;
+    width: 6px;
+  }
+  .plot-title .forecast-name i {
+    height: 1px;
+    width: 8px;
+  }
+  .plots {
+    gap: 11px;
+  }
+  .axis,
+  .chart-ticks {
+    font-size: 9px;
+  }
+  .chart-ticks span:nth-child(even) {
+    display: none;
+  }
+  .market-note {
+    font-size: 10px;
+    line-height: 1.45;
+  }
+  .windows button {
+    gap: 8px;
+    padding: 11px 0;
+  }
+  .windows small {
+    font-size: 10px;
+  }
+  .windows b {
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  header nav button {
+    font-size: 11px;
+  }
+  .clock strong {
+    font-size: 11px;
+  }
+  .clock strong svg {
+    display: none;
+  }
+}

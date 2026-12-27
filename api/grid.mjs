@@ -60,14 +60,19 @@ async function request(url, ttl = 240000) {
   }
 }
 
-export function smard(blocks) {
+export function smard(blocks, price = false) {
   const points = new Map()
   for (const block of blocks) {
     for (const entry of block?.series ?? []) {
       if (!Array.isArray(entry)) continue
       const [t, value] = entry
-      if (Number.isSafeInteger(t) && t % STEP === 0 && fresh(value, 37500) && value >= 0)
-        points.set(t, round(value * 4)) // MWh for a quarter hour -> mean MW
+      if (
+        Number.isSafeInteger(t) &&
+        t % STEP === 0 &&
+        fresh(value, price ? 20000 : 37500) &&
+        (price || value >= 0)
+      )
+        points.set(t, price ? value : round(value * 4)) // MWh for a quarter hour -> mean MW
     }
   }
   return points
@@ -98,7 +103,35 @@ export function exchanges(feed) {
   return points
 }
 
-export function assemble(fields, cbpf, check, now) {
+// Frequency is a separate, timestamped observation. Never bind it to a replay row.
+export function frequencyAt(feed, now) {
+  if (
+    feed?.endpoint !== 'frequency' ||
+    feed.unit !== 'Hz' ||
+    feed.country !== 'de' ||
+    !Array.isArray(feed.data)
+  )
+    return null
+  const samples = new Map()
+  for (const point of feed.data) {
+    const t = Date.parse(point?.timestamp),
+      hz = point?.values?.frequency
+    if (t <= now && t > now - 3600000 && fresh(hz, 55) && hz >= 45) samples.set(t, hz)
+  }
+  const times = [...samples.keys()].sort((a, b) => a - b)
+  const at = times.at(-1)
+  if (!at || now - at > 20 * 60000) return null
+  const window = times.filter((t) => t > at - 900000).map((t) => samples.get(t))
+  return {
+    at,
+    hz: samples.get(at),
+    min: Math.min(...window),
+    max: Math.max(...window),
+    samples: window.length,
+  }
+}
+
+export function assemble(fields, cbpf, check, now, options = {}) {
   const flow = exchanges(cbpf)
   const comparison = new Map()
   if (check?.unit === 'MW' && check.country === 'de' && check.interval_minutes === 15)
@@ -107,7 +140,7 @@ export function assemble(fields, cbpf, check, now) {
         comparison.set(Date.parse(p.timestamp), p.values.wind_offshore)
   const end = Math.floor(now / STEP) * STEP
   const rows = []
-  for (let t = end - STEP * 224; t < end; t += STEP) {
+  for (let t = end - STEP * 720; t < end; t += STEP) {
     const values = fields.map((f) => f?.get(t) ?? null)
     const mix = values.slice(0, 11)
     const parts = values.slice(12)
@@ -123,13 +156,17 @@ export function assemble(fields, cbpf, check, now) {
       r: regional ? parts : null,
       b: flow.get(t) ?? null,
       c: comparison.get(t) ?? null,
+      price: options.price?.get(t) ?? null,
+      offshore: options.offshore?.get(t) ?? null,
+      solar: options.solar?.get(t) ?? null,
+      onshore: options.onshore?.get(t) ?? null,
     })
   }
-  return { version: 1, generated: now, rows }
+  return { version: 1, generated: now, rows, frequency: options.frequency ?? null }
 }
 
 export async function collect(now = Date.now(), read = request) {
-  const start = now - 57 * 3600000
+  const start = now - 180 * 3600000
   const ec = async (path) =>
     read(
       'https://api.energy-charts.info/v2/' +
@@ -139,6 +176,15 @@ export async function collect(now = Date.now(), read = request) {
         '&end=' +
         isoDay.format(now),
     ).catch(() => null)
+  const until = Math.floor(now / 60000) * 60
+  const frequency = read(
+    'https://api.energy-charts.info/v2/frequency?region=DE-Freiburg&start=' +
+      (until - 2100) +
+      '&end=' +
+      until,
+  )
+    .then((d) => frequencyAt(d, now))
+    .catch(() => null)
   const borders = ec('cbpf'),
     check = ec('public_power')
   const index = await read(root + '1225/DE/index_quarterhour.json', 600000)
@@ -153,20 +199,29 @@ export async function collect(now = Date.now(), read = request) {
   )
   if (!blocks.length || blocks.length > 3) throw Error('Invalid SMARD index')
   const fields = await Promise.all(
-    sources.map(async ([id, area]) => {
-      const prefix = root + id + '/' + area + '/' + id + '_' + area + '_quarterhour_'
-      return smard(
-        await Promise.all(
-          blocks.map((stamp) =>
-            read(prefix + stamp + '.json', stamp === weeks.at(-1) ? 240000 : 3600000).catch(
-              () => null,
+    [...sources, [4169, 'DE-LU'], [3791, 'DE'], [125, 'DE'], [123, 'DE']].map(
+      async ([id, area]) => {
+        const prefix = root + id + '/' + area + '/' + id + '_' + area + '_quarterhour_'
+        return smard(
+          await Promise.all(
+            blocks.map((stamp) =>
+              read(prefix + stamp + '.json', stamp === weeks.at(-1) ? 240000 : 3600000).catch(
+                () => null,
+              ),
             ),
           ),
-        ),
-      )
-    }),
+          id === 4169,
+        )
+      },
+    ),
   )
-  return assemble(fields, await borders, await check, now)
+  return assemble(fields.slice(0, 14), await borders, await check, now, {
+    price: fields[14],
+    offshore: fields[15],
+    solar: fields[16],
+    onshore: fields[17],
+    frequency: await frequency,
+  })
 }
 
 export function merge(prior, incoming) {
@@ -183,13 +238,15 @@ export function merge(prior, incoming) {
       row.b ??= before.b
       row.c ??= before.c
       row.l ??= before.l
+      for (const field of ['price', 'offshore', 'onshore', 'solar'])
+        if (before[field] != null) row[field] ??= before[field]
     }
     old.set(row.t, row)
   }
   return {
     ...incoming,
     rows: [...old.values()]
-      .filter((r) => r.t >= incoming.generated - 57 * 3600000)
+      .filter((r) => r.t >= incoming.generated - 181 * 3600000)
       .sort((a, b) => a.t - b.t),
   }
 }

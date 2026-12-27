@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -21,9 +21,12 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react'
-import { sites, code, countries, laender, type Site } from './sites'
+import { Export } from './Market'
+import { WindAtSea } from './Weather'
+import { Sites, code, countries, laender, type Site } from './sites'
 import {
   gw,
+  forecast,
   mw,
   net,
   quarter,
@@ -51,6 +54,7 @@ type PanelProps = Common & {
   go: (v: View) => void
   expanded: boolean
   expand: () => void
+  search: () => void
 }
 export function Trace({
   values,
@@ -111,7 +115,7 @@ export function Trace({
     </svg>
   )
 }
-function Overview({ row, rows, t, de, go, help }: PanelProps) {
+function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
   const w = wind(row)
   const types: [string, number | null, string, typeof Wind][] = [
     [t('Onshore wind', 'Wind an Land'), row.m[1], sky, Wind],
@@ -202,7 +206,7 @@ function Overview({ row, rows, t, de, go, help }: PanelProps) {
               <Icon size={16} color={color} />
               <span>
                 {name}
-                {i === 1 && <ChevronRight size={12} />}
+                {i <= 1 && <ChevronRight size={12} />}
               </span>
               <i>
                 <em
@@ -218,7 +222,16 @@ function Overview({ row, rows, t, de, go, help }: PanelProps) {
               </i>
               <b>
                 {value === null ? (
-                  <span className="pending">{t('Pending', 'Offen')}</span>
+                  <span className="pending">
+                    {i === 2 && row.solar != null ? (
+                      <span title={t('Forecast only', 'Nur Prognose')}>
+                        {gw(row.solar, de)}
+                        {de ? ' Pro.' : ' fcst'}
+                      </span>
+                    ) : (
+                      t('Pending', 'Offen')
+                    )}
+                  </span>
                 ) : value > 0 && value < 50 ? (
                   de ? (
                     '<0,1'
@@ -231,8 +244,8 @@ function Overview({ row, rows, t, de, go, help }: PanelProps) {
               </b>
             </>
           )
-          return i === 1 ? (
-            <button key={i} onClick={() => go('offshore')}>
+          return i <= 1 ? (
+            <button key={i} onClick={() => (i === 1 ? go('offshore') : search())}>
               {contents}
             </button>
           ) : (
@@ -243,13 +256,22 @@ function Overview({ row, rows, t, de, go, help }: PanelProps) {
       {sum === null && (
         <button className="incomplete" onClick={help}>
           <i />
-          {t('Why is a reading missing?', 'Warum fehlen Daten?')}
+          {row.m[2] === null && row.solar != null
+            ? t('Solar forecast only · no reported total', 'Solar nur Prognose · keine Summe')
+            : t('Why is a reading missing?', 'Warum fehlen Daten?')}
         </button>
       )}
     </>
   )
 }
-function Offshore({ row, rows, t, de, pick }: PanelProps) {
+function Offshore({ row, rows, t, de, pick, go }: PanelProps) {
+  const sites = useContext(Sites)
+  const [basin, filter] = useState(0)
+  const farms = sites.filter(
+    (s) => s.kind === 'sea' && (!basin || (basin === 1 ? s.pt[0] < 10 : s.pt[0] >= 10)),
+  )
+  const f = forecast(row, true),
+    gap = f != null && row.m[0] != null ? row.m[0] - f : null
   return (
     <>
       <div className="row heading">
@@ -282,19 +304,47 @@ function Offshore({ row, rows, t, de, pick }: PanelProps) {
           </div>
         ))}
       </div>
-      <h3>{t('Explore wind farms', 'Windparks entdecken')}</h3>
-      <p className="note">
-        {t(
-          'Select a site to see its installed capacity. Output is reported by grid area.',
-          'Anlage für Nennleistung wählen. Einspeisung wird je Regelzone erfasst.',
-        )}
-      </p>
+      <button className="forecast-block" onClick={() => go('market')}>
+        <div>
+          <span>{t('Forecast', 'Prognose')}</span>
+          <strong>{gw(f, de, 2)} GW</strong>
+        </div>
+        <div>
+          <span>{t('Actual vs forecast', 'Ist minus Prognose')}</span>
+          <strong className={gap != null && gap >= 0 ? 'up' : 'down'}>
+            {gap != null && gap > 0 ? '+' : ''}
+            {mw(gap, de)} MW
+          </strong>
+        </div>
+        <ChevronRight size={16} />
+      </button>
+      <h3>
+        {t('Explore wind farms', 'Windparks entdecken')} <small>{farms.length}</small>
+      </h3>
+      <div className="pills">
+        {[t('All', 'Alle'), t('North Sea', 'Nordsee'), t('Baltic Sea', 'Ostsee')].map((n, i) => (
+          <button key={i} aria-pressed={i === basin} onClick={() => filter(i)}>
+            {n}
+          </button>
+        ))}
+      </div>
+      <div className="sum-farms">
+        {mw(
+          farms.reduce((a, f) => a + (f.count ?? 0), 0),
+          de,
+        )}{' '}
+        {t('turbines', 'Turbinen')} ·{' '}
+        {gw(
+          farms.reduce((a, f) => a + f.mw, 0),
+          de,
+          2,
+        )}{' '}
+        GW {t('registered', 'registriert')}
+      </div>
       <div className="plantlist">
-        {sites
-          .filter((s) => s.kind === 'sea')
-          .map((site) => (
-            <SiteButton site={site} key={site.name} pick={pick} de={de} />
-          ))}
+        {farms.map((site) => (
+          <SiteButton site={site} key={site.name} pick={pick} de={de} />
+        ))}
       </div>
     </>
   )
@@ -303,7 +353,12 @@ function SiteButton({ site, pick, de }: { site: Site; pick: (s: Site) => void; d
   return (
     <button onClick={() => pick(site)}>
       {site.kind === 'sea' ? <Wind size={16} color={sea} /> : <MapPin size={16} color={sky} />}{' '}
-      <span>{site.name}</span>
+      <span>
+        {site.name}
+        {site.kind === 'wind' && (
+          <small className="kind-label"> · {de ? 'Kreis' : 'district'}</small>
+        )}
+      </span>
       <small>
         {mw(site.mw, de, site.mw % 1 ? 1 : 0)} MW{site.kind === 'solar' ? 'p' : ''}
       </small>
@@ -387,6 +442,7 @@ function Borders({ row, rows, t, de, border, select }: PanelProps) {
   )
 }
 function Details({ detail: s, row, t, de, close }: PanelProps & { detail: Site }) {
+  const district = s.kind === 'wind'
   const wind = s.kind === 'sea',
     north = s.pt[0] < 10
   return (
@@ -395,7 +451,7 @@ function Details({ detail: s, row, t, de, close }: PanelProps & { detail: Site }
         <ChevronLeft size={16} />
         {t('Back to overview', 'Zurück zur Übersicht')}
       </button>
-      <div className="plant-icon">{wind ? <Rotor active={false} /> : <MapPin />}</div>
+      <div className="plant-icon">{wind || district ? <Rotor active={false} /> : <MapPin />}</div>
       <h2>{s.name}</h2>
       <p className="note">
         {wind
@@ -408,14 +464,17 @@ function Details({ detail: s, row, t, de, close }: PanelProps & { detail: Site }
                 coal: t('Coal', 'Kohle'),
                 solar: 'Solar',
                 gas: t('Gas', 'Erdgas'),
-                wind: 'Wind',
+                wind: t('Onshore wind · district', 'Wind an Land · Kreis'),
               } as Record<string, string>
             )[s.kind]}{' '}
         · {s.pt[1].toFixed(2)}° N, {s.pt[0].toFixed(2)}° E
       </p>
       <div className="hero">
         <div>
-          <span className="muted">{t('Installed capacity', 'Installierte Leistung')}</span>
+          <span className="muted">
+            {t('Installed capacity', 'Installierte Leistung')}
+            {s.register && <small>{t(' · gross', ' · brutto')}</small>}
+          </span>
           <div className="main-value">
             {mw(s.mw, de, Number.isInteger(s.mw) ? 0 : Math.round(s.mw * 10) === s.mw * 10 ? 1 : 2)}
             <small>MW{s.kind === 'solar' ? 'p' : ''}</small>
@@ -436,11 +495,37 @@ function Details({ detail: s, row, t, de, close }: PanelProps & { detail: Site }
           </div>
         </div>
       )}
+      {wind && <WindAtSea site={s} at={row.t} t={t} de={de} />}
+      {wind && (s.hub || s.rotor) ? (
+        <div className="specs">
+          {s.hub && (
+            <span>
+              {t('Hub height', 'Nabenhöhe')} <b>{mw(s.hub, de, s.hub % 1 ? 1 : 0)} m</b>
+            </span>
+          )}
+          {s.rotor && (
+            <span>
+              {t('Rotor diameter', 'Rotordurchmesser')}{' '}
+              <b>{mw(s.rotor, de, s.rotor % 1 ? 1 : 0)} m</b>
+            </span>
+          )}
+        </div>
+      ) : null}
       <p className="note">
-        {t(
-          'Capacity is the rated size of this installation. No live reading for the individual site is shown.',
-          'Die Nennleistung beschreibt die Größe der Anlage. Es wird kein aktueller Messwert der Einzelanlage gezeigt.',
-        )}
+        {district
+          ? t(
+              'Registered onshore units grouped by district. The pin marks their average location.',
+              'Registrierte Windräder je Kreis. Der Punkt zeigt ihre mittlere Lage.',
+            )
+          : wind
+            ? t(
+                'Gross capacity of registered turbines. Dimensions are medians. Generation is reported for the whole grid area.',
+                'Bruttoleistung der registrierten Anlagen. Maße sind Medianwerte. Einspeisung nur für die gesamte Regelzone.',
+              )
+            : t(
+                'Rated capacity. Individual site production is unavailable.',
+                'Nennleistung. Für diese Anlage liegt kein Produktionswert vor.',
+              )}
       </p>
       {wind && (
         <div className="region-note">
@@ -452,7 +537,15 @@ function Details({ detail: s, row, t, de, close }: PanelProps & { detail: Site }
         </div>
       )}
       <a className="link" href={s.ref} target="_blank" rel="noreferrer">
-        {t('Plant reference', 'Anlagenquelle')} <External size={15} />
+        {s.register
+          ? 'MaStR · ' +
+            s.register.slice(6) +
+            '.' +
+            s.register.slice(4, 6) +
+            '.' +
+            s.register.slice(0, 4)
+          : t('Plant reference', 'Anlagenquelle')}{' '}
+        <External size={15} />
       </a>
     </>
   )
@@ -547,7 +640,19 @@ export function Dialog({
     </dialog>
   )
 }
-export function Finder({ t, de, pick }: { t: Lang; de: boolean; pick: (s: Site) => void }) {
+export function Finder({
+  t,
+  de,
+  pick,
+  land = false,
+}: {
+  t: Lang
+  de: boolean
+  pick: (s: Site) => void
+  land?: boolean
+}) {
+  const sites = useContext(Sites)
+  const [group, select] = useState(land ? 2 : 0)
   const [q, set] = useState('')
   const norm = (s: string) =>
     s
@@ -559,13 +664,21 @@ export function Finder({ t, de, pick }: { t: Lang; de: boolean; pick: (s: Site) 
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9]/g, '')
-  const list = sites.filter((s) =>
-    norm(
-      s.name +
-        ' ' +
-        (s.kind === 'sea' ? (s.pt[0] < 10 ? 'North Sea Nordsee' : 'Baltic Sea Ostsee') : s.kind),
-    ).includes(norm(q)),
-  )
+  const list = sites
+    .filter((s) => group === 0 || s.kind === (group === 2 ? 'wind' : 'sea'))
+    .filter((s) =>
+      norm(
+        s.name +
+          ' ' +
+          (s.kind === 'sea'
+            ? s.pt[0] < 10
+              ? 'North Sea Nordsee'
+              : 'Baltic Sea Ostsee'
+            : s.kind === 'wind'
+              ? 'onshore wind an land district kreis'
+              : s.kind),
+      ).includes(norm(q)),
+    )
   return (
     <>
       <label className="query">
@@ -581,6 +694,13 @@ export function Finder({ t, de, pick }: { t: Lang; de: boolean; pick: (s: Site) 
           }}
         />
       </label>
+      <div className="pills finder-pills">
+        {[t('All', 'Alle'), t('Offshore', 'Auf See'), t('Districts', 'Kreise')].map((n, i) => (
+          <button key={i} aria-pressed={group === i} onClick={() => select(i)}>
+            {n}
+          </button>
+        ))}
+      </div>
       <div className="plantlist">
         {list.map((s) => (
           <SiteButton key={s.name} site={s} de={de} pick={pick} />
@@ -590,7 +710,10 @@ export function Finder({ t, de, pick }: { t: Lang; de: boolean; pick: (s: Site) 
         )}
       </div>
       <p className="note">
-        {t('Selected sites · nameplate capacity', 'Ausgewählte Anlagen · Nennleistung')}
+        {t(
+          'Registered wind capacity and selected power plants',
+          'Registrierte Windleistung und ausgewählte Kraftwerke',
+        )}
       </p>
     </>
   )
@@ -600,9 +723,20 @@ export function Method({
   de,
   row,
   snapshot,
+  latestData,
+  time,
+  rows,
   retry,
   status,
-}: Common & { snapshot: Snapshot; retry: () => void; status: string }) {
+}: Common & {
+  snapshot: Snapshot
+  latestData: Snapshot
+  time: number
+  retry: () => void
+  status: string
+}) {
+  const edition = useContext(Sites)[0].register!
+  const freq = latestData.frequency
   const checked = snapshot.rows.filter(
     (r) => r.c != null && r.m[0] != null && r.t <= row.t && r.t > row.t - 86400000,
   )
@@ -623,8 +757,8 @@ export function Method({
       <div className="check">
         <div>
           <b>
-            {t('Snapshot checked', 'Datenstand')} · {stamp(snapshot.generated, true, de)}{' '}
-            {zone(snapshot.generated)}
+            {t('Snapshot checked', 'Datenstand')} · {stamp(latestData.generated, true, de)}{' '}
+            {zone(latestData.generated)}
           </b>
           <span>
             {t('Interval ends', 'Intervallende')} · {stamp(row.t + quarter, true, de)}{' '}
@@ -643,10 +777,14 @@ export function Method({
       <div className="timings">
         <h3>{t('Latest available intervals', 'Letzte verfügbare Intervalle')}</h3>
         {[
-          [t('Grid demand', 'Netzlast'), snapshot.rows.findLast((r) => r.l != null)],
-          [t('Wind generation', 'Windstrom'), snapshot.rows.findLast((r) => wind(r) != null)],
-          [t('Solar', 'Solar'), snapshot.rows.findLast((r) => r.m[2] != null)],
-          [t('Border flows', 'Grenzflüsse'), snapshot.rows.findLast((r) => r.b != null)],
+          [t('Grid demand', 'Netzlast'), latestData.rows.findLast((r) => r.l != null)],
+          [t('Wind generation', 'Windstrom'), latestData.rows.findLast((r) => wind(r) != null)],
+          [t('Solar', 'Solar'), latestData.rows.findLast((r) => r.m[2] != null)],
+          [
+            t('Day-ahead price', 'Day-Ahead-Preis'),
+            latestData.rows.findLast((r) => r.price != null),
+          ],
+          [t('Border flows', 'Grenzflüsse'), latestData.rows.findLast((r) => r.b != null)],
         ].map(([label, reading]) => {
           const item = reading as Row | undefined
           return (
@@ -658,6 +796,29 @@ export function Method({
             </div>
           )
         })}
+      </div>
+      {freq && (
+        <div className="freq-note">
+          <b>{t('Grid frequency', 'Netzfrequenz')} · Freiburg</b>
+          <div>
+            {mw(freq.hz, de, 3)} Hz · {stamp(freq.at, true, de)} {zone(freq.at)}{' '}
+            {time - freq.at > 1200000 ? t('(saved)', '(gespeichert)') : ''}
+          </div>
+          <small>
+            {t('Last 15 min of samples', 'Letzte 15 Minuten')} · {mw(freq.min, de, 3)} –{' '}
+            {mw(freq.max, de, 3)} Hz · {mw(freq.samples, de)} {t('samples', 'Werte')}
+          </small>
+          <p>
+            {t(
+              'Energy-Charts frequency has its own clock and stays separate from replay.',
+              'Die Frequenz von Energy-Charts hat einen eigenen Zeitstempel und gehört nicht zur Wiedergabe.',
+            )}
+          </p>
+        </div>
+      )}
+      <div className="row export-row">
+        <span>{t('Export these 24 hours', '24 Stunden exportieren')}</span>
+        <Export {...{ t, rows }} />
       </div>
       {total(row.m) == null && (
         <p className="notice">
@@ -680,6 +841,42 @@ export function Method({
         {t(
           'Quarter-hourly MWh are multiplied by four for average MW. Some sources include estimates and later revisions. A missing value stays blank. Totals require all 11 categories. Wind divided by load is a ratio, not a tracing of electricity to consumers.',
           'Viertelstundenwerte in MWh werden für die mittlere Leistung in MW mit vier multipliziert. Einige Reihen enthalten Schätzungen und spätere Korrekturen. Fehlende Werte bleiben offen. Summen erfordern alle elf Kategorien. Windleistung geteilt durch Netzlast beschreibt ein Verhältnis, keinen Verbrauchsnachweis.',
+        )}
+      </p>
+      <h3>{t('Forecasts and prices', 'Prognosen und Preise')}</h3>
+      <p>
+        {t(
+          'SMARD forecasts stay separate from reported output. A solar value marked fcst is a forecast and does not enter the total. Forecast gaps are actual minus forecast. The day-ahead price covers Germany and Luxembourg, in euros per MWh. The capture price weights it by German offshore generation. It excludes contracts, subsidies and costs.',
+          'SMARD-Prognosen bleiben getrennt von der Erzeugung. Solarwerte mit Pro. sind Prognosen und zählen nicht zur Summe. Die Abweichung ist Ist minus Prognose. Der Day-Ahead-Preis gilt für Deutschland und Luxemburg in Euro je MWh. Der Marktwert gewichtet diesen Preis mit der deutschen Offshore-Erzeugung, ohne Verträge, Förderung oder Kosten.',
+        )}
+      </p>
+      <h3>{t('Wind register and weather', 'Windregister und Wetter')}</h3>
+      <p>
+        <a
+          href="https://www.marktstammdatenregister.de/MaStR/Datendownload"
+          target="_blank"
+          rel="noreferrer"
+        >
+          Bundesnetzagentur · Marktstammdatenregister
+        </a>{' '}
+        · {edition.slice(6)}.{edition.slice(4, 6)}.{edition.slice(0, 4)} ·{' '}
+        <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noreferrer">
+          dl-de/by-2-0
+        </a>
+        .{' '}
+        {t(
+          'Operating units with coordinates, grouped by offshore site or onshore district with at least three units. Gross registered ratings can differ from operator figures. The current register also appears during replay.',
+          'Anlagen in Betrieb mit Koordinaten, nach Offshore-Park oder Kreis mit mindestens drei Anlagen gruppiert. Bruttoleistung kann von Betreiberangaben abweichen. Die aktuelle Ausgabe gilt auch im Rückblick.',
+        )}
+      </p>
+      <p>
+        <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+          Open-Meteo
+        </a>{' '}
+        · CC BY 4.0.{' '}
+        {t(
+          'Hourly model wind at 100 m near the centre of each park. It describes weather conditions, not turbine output.',
+          'Stündliche Modellwerte in 100 m Höhe nahe der Parkmitte. Die Werte beschreiben das Wetter, keine Turbinenleistung.',
         )}
       </p>
       <h3>{t('Physical flows', 'Physikalische Flüsse')}</h3>
@@ -725,8 +922,8 @@ export function Method({
         </a>{' '}
         · © OpenStreetMap contributors (ODbL) · Natural Earth.{' '}
         {t(
-          'Selected plant profiles are a December 2026 reference set.',
-          'Die ausgewählten Anlagenprofile haben den Stand Dezember 2026.',
+          'Five additional inland sites reflect December 2026.',
+          'Fünf weitere Standorte an Land haben den Stand Dezember 2026.',
         )}
       </p>
       <a

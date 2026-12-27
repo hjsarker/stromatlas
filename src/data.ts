@@ -6,9 +6,14 @@ export type Row = {
   r: [number, number] | null
   b: number[] | null
   c: number | null
+  price?: number | null
+  offshore?: number | null
+  onshore?: number | null
+  solar?: number | null
 }
-export type Snapshot = { version: 1; generated: number; rows: Row[] }
-export type View = 'grid' | 'offshore' | 'borders'
+export type Frequency = { at: number; hz: number; min: number; max: number; samples: number }
+export type Snapshot = { version: 1; generated: number; rows: Row[]; frequency?: Frequency | null }
+export type View = 'grid' | 'offshore' | 'borders' | 'market'
 export type Lang = (english: string, german: string) => string
 export const quarter = 900000
 export const wind = (d: Row) => (d.m[0] != null && d.m[1] != null ? d.m[0] + d.m[1] : null)
@@ -51,14 +56,28 @@ const valid = (r: Row) =>
   (r.b === null || (Array.isArray(r.b) && r.b.length === 11 && r.b.every(number))) &&
   (r.l === null || (number(r.l) && r.l > 0)) &&
   (r.r === null || (Array.isArray(r.r) && r.r.length === 2 && r.r.every(number))) &&
-  (r.c === null || number(r.c))
+  (r.c === null || number(r.c)) &&
+  (r.price == null || (number(r.price) && Math.abs(r.price) <= 20000)) &&
+  [r.offshore, r.solar, r.onshore].every((n) => n == null || (number(n) && n >= 0))
 export function parse(s: Snapshot): Snapshot | null {
   if (s?.version !== 1 || !Number.isFinite(s.generated) || !Array.isArray(s.rows)) return null
   const rows = s.rows
-    .filter((x) => valid(x) && x.t + quarter <= s.generated && x.t > s.generated - 3 * 86400000)
+    .filter((x) => valid(x) && x.t + quarter <= s.generated && x.t > s.generated - 9 * 86400000)
     .sort((a, b) => a.t - b.t)
   if (!rows.some(readable) || new Set(rows.map((r) => r.t)).size !== rows.length) return null
-  return { ...s, rows }
+  const f = s.frequency
+  const frequency =
+    f &&
+    Number.isSafeInteger(f.at) &&
+    f.at <= s.generated &&
+    [f.min, f.hz, f.max].every((n) => number(n) && n >= 45 && n <= 55) &&
+    f.min <= f.hz &&
+    f.hz <= f.max &&
+    Number.isInteger(f.samples) &&
+    f.samples > 0
+      ? f
+      : null
+  return { ...s, rows, frequency }
 }
 export function latest(s: Snapshot) {
   const national = s.rows.filter(readable)
@@ -66,17 +85,49 @@ export function latest(s: Snapshot) {
   // A small lag keeps the map synchronized. A long border outage must not freeze generation.
   return national.findLast((r) => r.b && r.t >= end.t - 12 * quarter) ?? end
 }
-export function windowFor(s: Snapshot) {
-  const end = latest(s).t
+export function windowFor(s: Snapshot, offset = 0) {
+  const end = latest(s).t - offset * 96 * quarter
   const rows = new Map(s.rows.map((r) => [r.t, r]))
   return Array.from({ length: 96 }, (_, i): Row => {
     const t = end - (95 - i) * quarter
     return rows.get(t) ?? { t, m: Array(11).fill(null), b: null, r: null, l: null, c: null }
   })
 }
-const api = 'https://stromatlas-hjsarker.vercel.app/api/grid'
+export const field = (view: View, r: Row) =>
+  view === 'market'
+    ? (r.price ?? null)
+    : view === 'borders'
+      ? net(r)
+      : view === 'offshore'
+        ? r.m[0]
+        : wind(r)
+export const forecast = (r: Row, offshore: boolean) =>
+  offshore
+    ? (r.offshore ?? null)
+    : r.offshore != null && r.onshore != null
+      ? r.offshore + r.onshore
+      : null
+export function marketStats(rows: Row[]) {
+  const prices = rows.flatMap((r) => (r.price != null ? [r.price] : []))
+  const matched = rows.filter((r) => r.price != null && r.m[0] != null)
+  const energy = matched.reduce((s, r) => s + r.m[0]! / 4, 0)
+  const earned = matched.reduce((s, r) => s + (r.m[0]! * r.price!) / 4, 0)
+  const negative = matched.reduce((s, r) => s + (r.price! < 0 ? r.m[0]! / 4 : 0), 0)
+  return {
+    low: prices.length ? Math.min(...prices) : null,
+    high: prices.length ? Math.max(...prices) : null,
+    average:
+      prices.length === rows.length ? prices.reduce((s, p) => s + p, 0) / prices.length : null,
+    negativeHours: prices.length === rows.length ? prices.filter((p) => p < 0).length / 4 : null,
+    capture: matched.length === rows.length && energy > 0 ? earned / energy : null,
+    negativeShare: matched.length === rows.length && energy > 0 ? (100 * negative) / energy : null,
+    count: prices.length,
+    paired: matched.length,
+  }
+}
+export const api = 'https://stromatlas-hjsarker.vercel.app/api/grid'
 const backup = 'https://raw.githubusercontent.com/hjsarker/stromatlas/snapshots/grid.json'
-const cache = 'stromatlas:v1'
+const cache = 'stromatlas:v2'
 function cached() {
   try {
     return parse(JSON.parse(localStorage.getItem(cache) ?? 'null'))

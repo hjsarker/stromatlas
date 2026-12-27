@@ -14,7 +14,12 @@ import {
   Radio,
   Copy,
   RefreshCw,
+  ChartNoAxesCombined,
+  CalendarDays,
+  ChevronDown,
+  Activity,
 } from 'lucide-react'
+import { Market, History } from './Market'
 import { AtlasMap } from './Map'
 import { Panel, Trace, Dialog, Finder, Method } from './Panels'
 import {
@@ -25,13 +30,16 @@ import {
   stamp,
   zone,
   useSnapshot,
+  latest,
+  field,
+  mw,
   windowFor,
   type View,
   type Lang,
   type Row,
   type Snapshot,
 } from './data'
-import { sites, code, type Site } from './sites'
+import { sites, Sites, useRegister, code, type Site } from './sites'
 import './style.css'
 
 function Timeline({
@@ -43,22 +51,30 @@ function Timeline({
   change,
   playing,
   setPlay,
+  offset,
+  calendar,
+  reset,
 }: {
   t: Lang
   de: boolean
   rows: Row[]
   view: View
   pos: number
+  offset: number
+  calendar: () => void
+  reset: () => void
   change: (p: number) => void
   playing: boolean
   setPlay: (b: boolean) => void
 }) {
   const row = rows[pos]
-  const value = view === 'borders' ? net : view === 'offshore' ? (d: Row) => d.m[0] : wind
-  const steps = rows.map(value)
+  const steps = rows.map((r) => field(view, r))
+  const price = view === 'market'
+  const reading = (v: number | null) => (price ? mw(v, de, 2) + ' €/MWh' : gw(v, de) + ' GW')
   const [hover, mark] = useState<number | null>(null)
-  const label =
-    view === 'borders'
+  const label = price
+    ? t('Day-ahead price', 'Day-Ahead-Preis')
+    : view === 'borders'
       ? t('Net imports (+) / exports (−)', 'Nettoimport (+) / Export (−)')
       : view === 'offshore'
         ? t('Offshore wind', 'Wind auf See')
@@ -113,18 +129,28 @@ function Timeline({
           <SkipForward />
         </button>
       </div>
-      <div className="clock">
-        <span>
-          {playing || pos !== 95
-            ? t('Replay', 'Rückblick')
-            : t('Latest shared interval', 'Letzter gemeinsamer Wert')}
-        </span>
-        <strong>{when(row)}</strong>
-      </div>
+      <button
+        className="clock"
+        onClick={calendar}
+        aria-label={t('Choose replay window', 'Zeitraum wählen')}
+        title={t('Choose from the last seven days', 'Letzte sieben Tage anzeigen')}
+      >
+        <CalendarDays className="clock-icon" size={17} />
+        <div>
+          <span>
+            {playing || pos !== 95 || offset !== 0
+              ? t('Replay', 'Rückblick')
+              : t('Latest interval', 'Aktuelles Intervall')}
+          </span>
+          <strong>
+            {when(row)} <ChevronDown size={13} />
+          </strong>
+        </div>
+      </button>
       <div className="timeline">
         <div className="line-title">
           <span>{label} · 24 h</span>
-          <b>{gw(steps[pos], de)} GW</b>
+          <b>{reading(steps[pos])}</b>
         </div>
         <div className="history">
           <Trace values={steps} id="history" filled />
@@ -151,7 +177,7 @@ function Timeline({
               className="hint"
               style={{ left: Math.max(14, Math.min(86, (hint / 95) * 100)) + '%' }}
             >
-              {stamp(rows[hint].t)} · {gw(steps[hint], de)} GW
+              {stamp(rows[hint].t)} · {reading(steps[hint])}
             </div>
           )}
         </div>
@@ -162,8 +188,8 @@ function Timeline({
         </div>
       </div>
       <button
-        className={'latest ' + (pos === 95 ? 'active' : '')}
-        onClick={() => jump(95)}
+        className={'latest ' + (pos === 95 && !offset ? 'active' : '')}
+        onClick={reset}
         title={t('Jump to latest reading', 'Zur aktuellen Messung')}
       >
         <Radio size={16} />
@@ -174,7 +200,8 @@ function Timeline({
 }
 const initial = new URLSearchParams(location.search)
 const route = initial.get('view')
-const startView: View = route === 'offshore' || route === 'borders' ? route : 'grid'
+const startView: View =
+  route === 'offshore' || route === 'borders' || route === 'market' ? route : 'grid'
 const place = sites.find((s) => s.name === initial.get('plant')) ?? null
 const neighbour = code.indexOf(initial.get('border') ?? '')
 const copyUrl = (view: View, de: boolean, plant: Site | null, border: number | null) => {
@@ -189,11 +216,16 @@ const copyUrl = (view: View, de: boolean, plant: Site | null, border: number | n
 }
 function App() {
   const { data, status, retry, time } = useSnapshot()
+  const fleet = useRegister()
+  const [offset, setOffset] = useState(0)
   const [de, setLang] = useState(initial.get('lang') === 'de')
   const t: Lang = (en, german) => (de ? german : en)
   const [view, setView] = useState<View>(neighbour >= 0 ? 'borders' : startView)
-  const [dialog, open] = useState<'sources' | 'search' | 'share' | null>(null)
-  const [detail, details] = useState<Site | null>(place)
+  const [dialog, open] = useState<'sources' | 'search' | 'share' | 'history' | 'districts' | null>(
+    null,
+  )
+  const [chosen, details] = useState<Site | null>(place)
+  const detail = fleet.find((p) => p.name === chosen?.name) ?? chosen
   const [border, focus] = useState<number | null>(neighbour >= 0 ? neighbour : null)
   const [expanded, sheet] = useState(!!place || neighbour >= 0)
   const [playing, setPlay] = useState(false)
@@ -202,7 +234,7 @@ function App() {
   const [cursor, at] = useState(95)
   const [copied, confirm] = useState(false)
   const snap = frozen ?? data
-  const rows = useMemo(() => (snap ? windowFor(snap) : []), [snap])
+  const rows = useMemo(() => (snap ? windowFor(snap, offset) : []), [snap, offset])
   const share = copyUrl(view, de, detail, border)
   const sharing = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -268,7 +300,20 @@ function App() {
     details(null)
     sheet(false)
   }
-  const age = Math.max(0, Math.floor((time - rows[95].t - quarter) / 60000))
+  const age = Math.max(0, Math.floor((time - latest(data ?? snap).t - quarter) / 60000))
+  const calendar = () => open('history')
+  const choose = (day: number, i = 95) => {
+    open(null)
+    setPlay(false)
+    setOffset(day)
+    freeze(day === 0 && i === 95 ? null : snap)
+    at(i)
+  }
+  const freq = data?.frequency
+  const recent =
+    freq && time >= freq.at && time - freq.at < 1200000 && !frozen && status === 'ready'
+      ? freq
+      : null
   const stale = age > 240 || status === 'saved'
   const current = age < 60 ? age + ' min' : Math.floor(age / 60) + ' h ' + (age % 60) + ' min'
   const caption =
@@ -282,134 +327,197 @@ function App() {
     ['grid', t('Overview', 'Übersicht'), Map],
     ['offshore', t('Offshore wind', 'Offshore-Wind'), Wind],
     ['borders', t('Cross-border', 'Grenzflüsse'), ArrowLeftRight],
+    ['market', t('Market', 'Markt'), ChartNoAxesCombined],
   ]
   return (
-    <main className="app">
-      <header>
-        <button
-          className="brand"
-          onClick={() => {
-            go('grid')
-            at(95)
-            freeze(null)
-            setPlay(false)
-          }}
-        >
-          <img src="./mark.svg" alt="" />
-          Strom<span>Atlas</span>
-        </button>
-        <nav aria-label={t('Map view', 'Kartenansicht')}>
-          {tabs.map(([v, name, Icon]) => (
-            <button key={v} aria-pressed={view === v} onClick={() => go(v)}>
-              <Icon />
-              {name}
-            </button>
-          ))}
-        </nav>
-        <div className="actions">
+    <Sites.Provider value={fleet}>
+      <main className="app">
+        <header>
           <button
-            className={'age ' + (stale ? 'old' : '')}
-            title={caption + ' · ' + current}
-            onClick={help}
-          >
-            <i />
-            {stale ? caption : t(current + ' ago', 'vor ' + current)}
-          </button>
-          <button
-            className="icon"
-            title={t('Data and method', 'Daten und Methode')}
-            aria-label={t('Data and method', 'Daten und Methode')}
-            onClick={help}
-          >
-            <Info />
-          </button>
-          <button className="language" title={t('Deutsch', 'English')} onClick={() => setLang(!de)}>
-            {de ? 'EN' : 'DE'}
-          </button>
-          <button
-            className="share"
-            aria-label={t('Share map', 'Karte teilen')}
+            className="brand"
             onClick={() => {
-              open('share')
-              confirm(false)
+              go('grid')
+              setOffset(0)
+              at(95)
+              freeze(null)
+              setPlay(false)
             }}
           >
-            <Share2 />
-            <span>{t('Share', 'Teilen')}</span>
+            <img src="./mark.svg" alt="" />
+            Strom<span>Atlas</span>
           </button>
-        </div>
-      </header>
-      <div className="space">
-        <AtlasMap
-          {...{ row, view, t, de, pick, border, select }}
-          plant={detail}
-          search={() => open('search')}
-          animate={!paused}
-          toggle={() => setPause(!paused)}
-        />
-        <Panel
-          {...{ row, rows, view, de, t, detail, close, border, select, pick, go, help, expanded }}
-          expand={() => sheet(!expanded)}
-        />
-      </div>
-      <Timeline
-        {...{ rows, de, t, pos, playing, setPlay, view }}
-        change={(i) => {
-          freeze(i === 95 ? null : snap)
-          at(i)
-        }}
-      />
-      {dialog && (
-        <Dialog
-          t={t}
-          close={() => open(null)}
-          name={
-            dialog === 'sources'
-              ? t('Data and method', 'Daten und Methode')
-              : dialog === 'search'
-                ? t('Find a plant', 'Anlage finden')
-                : t('Share this map', 'Karte teilen')
-          }
-        >
-          {dialog === 'sources' ? (
-            <Method {...{ row, rows, de, t, retry, status }} snapshot={snap} />
-          ) : dialog === 'search' ? (
-            <Finder {...{ t, de, pick }} />
-          ) : (
-            <div className="share-box">
-              <p>
-                {t(
-                  'The link keeps this view and opens with the latest readings.',
-                  'Der Link öffnet diese Ansicht mit den neuesten Daten.',
-                )}
-              </p>
-              <input
-                aria-label="URL"
-                readOnly
-                ref={sharing}
-                value={share}
-                onClick={(e) => e.currentTarget.select()}
-              />
-              <button
-                className="tool"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(share)
-                    confirm(true)
-                  } catch {
-                    sharing.current?.select()
-                    confirm(document.execCommand('copy'))
-                  }
-                }}
-              >
-                {copied ? <Check /> : <Copy />}
-                {copied ? t('Copied', 'Kopiert') : t('Copy link', 'Link kopieren')}
+          <nav aria-label={t('Map view', 'Kartenansicht')}>
+            {tabs.map(([v, name, Icon]) => (
+              <button key={v} aria-pressed={view === v} onClick={() => go(v)}>
+                <Icon />
+                {name}
               </button>
-            </div>
+            ))}
+          </nav>
+          <div className="actions">
+            {recent && (
+              <button
+                className="hz"
+                onClick={help}
+                title={'Freiburg · ' + stamp(recent.at) + ' ' + zone(recent.at)}
+              >
+                <Activity size={15} />
+                {mw(recent.hz, de, 3)} Hz
+              </button>
+            )}
+            <button
+              className={'age ' + (stale ? 'old' : '')}
+              title={caption + ' · ' + current}
+              onClick={help}
+            >
+              <i />
+              {stale ? caption : t(current + ' ago', 'vor ' + current)}
+            </button>
+            <button
+              className="icon"
+              title={t('Data and method', 'Daten und Methode')}
+              aria-label={t('Data and method', 'Daten und Methode')}
+              onClick={help}
+            >
+              <Info />
+            </button>
+            <button
+              className="language"
+              title={t('Deutsch', 'English')}
+              onClick={() => setLang(!de)}
+            >
+              {de ? 'EN' : 'DE'}
+            </button>
+            <button
+              className="share"
+              aria-label={t('Share map', 'Karte teilen')}
+              onClick={() => {
+                open('share')
+                confirm(false)
+              }}
+            >
+              <Share2 />
+              <span>{t('Share', 'Teilen')}</span>
+            </button>
+          </div>
+        </header>
+        <div className="space">
+          {view === 'market' ? (
+            <Market {...{ rows, t, de, offset, choose, pos, help, calendar }} snapshot={snap} />
+          ) : (
+            <>
+              <AtlasMap
+                {...{ row, view, t, de, pick, border, select }}
+                plant={detail}
+                search={() => open('search')}
+                animate={!paused}
+                toggle={() => setPause(!paused)}
+              />
+              {view === 'grid' && !detail && (
+                <button className="market-link surface" onClick={() => go('market')}>
+                  <span>
+                    <ChartNoAxesCombined size={15} />
+                    {t('Day-ahead', 'Day-Ahead')}
+                  </span>
+                  <strong>
+                    {mw(row.price ?? null, de, 2)} <small>€/MWh</small>
+                  </strong>
+                  <span>DE / LU · {stamp(row.t)}</span>
+                </button>
+              )}
+              <Panel
+                {...{
+                  row,
+                  rows,
+                  view,
+                  de,
+                  t,
+                  detail,
+                  close,
+                  border,
+                  select,
+                  pick,
+                  go,
+                  help,
+                  expanded,
+                }}
+                expand={() => sheet(!expanded)}
+                search={() => open('districts')}
+              />
+            </>
           )}
-        </Dialog>
-      )}
-    </main>
+        </div>
+        <Timeline
+          {...{ rows, de, t, pos, playing, setPlay, view, offset, calendar }}
+          reset={() => choose(0)}
+          change={(i) => {
+            freeze(i === 95 && offset === 0 ? null : snap)
+            at(i)
+          }}
+        />
+        {dialog && (
+          <Dialog
+            t={t}
+            close={() => open(null)}
+            name={
+              dialog === 'history'
+                ? t('Replay · seven days', 'Rückblick · sieben Tage')
+                : dialog === 'sources'
+                  ? t('Data and method', 'Daten und Methode')
+                  : dialog === 'districts'
+                    ? t('Onshore wind', 'Wind an Land')
+                    : dialog === 'search'
+                      ? t('Find a plant', 'Anlage finden')
+                      : t('Share this map', 'Karte teilen')
+            }
+          >
+            {dialog === 'history' ? (
+              <History {...{ t, de, offset, choose }} snapshot={snap} />
+            ) : dialog === 'sources' ? (
+              <Method
+                {...{ row, rows, de, t, retry, status }}
+                snapshot={snap}
+                latestData={data ?? snap}
+                time={time}
+              />
+            ) : dialog === 'search' || dialog === 'districts' ? (
+              <Finder {...{ t, de, pick }} land={dialog === 'districts'} />
+            ) : (
+              <div className="share-box">
+                <p>
+                  {t(
+                    'The link keeps this view and opens with the latest readings.',
+                    'Der Link öffnet diese Ansicht mit den neuesten Daten.',
+                  )}
+                </p>
+                <input
+                  aria-label="URL"
+                  readOnly
+                  ref={sharing}
+                  value={share}
+                  onClick={(e) => e.currentTarget.select()}
+                />
+                <button
+                  className="tool"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(share)
+                      confirm(true)
+                    } catch {
+                      sharing.current?.select()
+                      confirm(document.execCommand('copy'))
+                    }
+                  }}
+                >
+                  {copied ? <Check /> : <Copy />}
+                  {copied ? t('Copied', 'Kopiert') : t('Copy link', 'Link kopieren')}
+                </button>
+              </div>
+            )}
+          </Dialog>
+        )}
+      </main>
+    </Sites.Provider>
   )
 }
 createRoot(document.getElementById('root')!).render(<App />)

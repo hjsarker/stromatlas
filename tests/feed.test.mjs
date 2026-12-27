@@ -123,3 +123,108 @@ test('network coordinates and transfer factors are finite', () => {
     assert.ok(coords.every(([x, y]) => x >= 5 && x < 16 && y >= 47 && y < 56))
   }
 })
+
+import { marketStats, forecast, field } from '../src/data.ts'
+import { frequencyAt } from '../api/grid.mjs'
+import { alignWind } from '../api/wind.mjs'
+test('day-ahead prices keep their units, zero and negative intervals', () => {
+  const values = smard(
+    [
+      {
+        series: [
+          [ts, -64.85],
+          [ts + step, 0],
+          [ts + 2 * step, 90.01],
+          [ts + 3 * step, null],
+        ],
+      },
+    ],
+    true,
+  )
+  assert.deepEqual([...values.values()], [-64.85, 0, 90.01])
+  const fields = sources.map((_, i) => new Map([[ts, i === 2 ? null : 2100]]))
+  const first = assemble(fields, border(), null, ts + step, {
+    price: values,
+    onshore: new Map([[ts, 1100]]),
+    offshore: new Map([[ts, 1200]]),
+    solar: new Map([[ts, 50]]),
+  }).rows[0]
+  assert.equal(field('market', first), -64.85)
+  assert.equal(forecast(first, false), 2300)
+  assert.equal(forecast(first, true), 1200)
+  assert.equal(first.solar, 50)
+  assert.equal(first.m[2], null)
+  assert.equal(total(first.m), null)
+})
+test('capture price uses generation weights, refuses incomplete observations or zero denominator', () => {
+  const rows = Array.from({ length: 96 }, (_, i) => ({
+    ...row(ts + i * step),
+    m: [i < 48 ? 300 : 100, ...mix.slice(1)],
+    price: i < 48 ? -20 : 60,
+  }))
+  const stats = marketStats(rows)
+  assert.equal(stats.average, 20)
+  assert.equal(stats.capture, 0)
+  assert.equal(stats.negativeHours, 12)
+  assert.equal(stats.negativeShare, 75)
+  assert.equal(marketStats(rows.map((r) => ({ ...r, m: [0] }))).capture, null)
+  rows[6].price = null
+  assert.equal(marketStats(rows).average, null)
+  assert.equal(marketStats(rows).capture, null)
+})
+test('rolling windows have no overlap or timezone-dependent drift', () => {
+  const s = parse(archive)
+  assert.ok(s)
+  const windows = Array.from({ length: 7 }, (_, i) => windowFor(s, i))
+  assert.equal(new Set(windows.flat().map((r) => r.t)).size, 672)
+  for (const window of windows) {
+    assert.equal(window.length, 96)
+    assert.equal(window[95].t - window[0].t, 95 * step)
+    assert.ok(window.filter((r) => r.price != null).length >= 90)
+  }
+})
+test('frequency excludes future, stale and implausible samples', () => {
+  const sample = (ms, x) => ({ timestamp: new Date(ms).toISOString(), values: { frequency: x } })
+  const feed = {
+    endpoint: 'frequency',
+    country: 'de',
+    unit: 'Hz',
+    data: [
+      sample(ts - 3600000, 49),
+      sample(ts - 1000, 49.97),
+      sample(ts, 50.02),
+      sample(ts, 77),
+      sample(ts + 30000, 51),
+    ],
+  }
+  assert.deepEqual(frequencyAt(feed, ts), { at: ts, hz: 50.02, min: 49.97, max: 50.02, samples: 2 })
+  assert.equal(frequencyAt(feed, ts + 40 * 60000), null)
+  assert.equal(frequencyAt({ ...feed, unit: 'mHz' }, ts), null)
+})
+test('offshore weather must match site, unit and hour, retaining calm conditions', () => {
+  const weather = {
+    latitude: 54,
+    longitude: 7,
+    utc_offset_seconds: 0,
+    hourly_units: { wind_speed_100m: 'm/s', wind_direction_100m: '°', time: 'unixtime' },
+    hourly: {
+      time: [ts / 1000, ts / 1000 + 3600],
+      wind_speed_100m: [0, null],
+      wind_direction_100m: [0, 80],
+    },
+  }
+  assert.deepEqual(alignWind(['test', 7, 54], weather).series, [[ts, 0, 0]])
+  assert.equal(alignWind(['test', 12, 54], weather), null)
+  assert.equal(alignWind(['test', 7, 54], { ...weather, hourly_units: {} }), null)
+})
+test('registry has attributed aggregates and individual offshore coordinates', () => {
+  const data = JSON.parse(readFileSync('public/fleet.json'))
+  const n = data.sea.find((x) => x[0] === 'Nordergründe')
+  assert.equal(n[3], 18)
+  assert.equal(n[4], 110.7)
+  assert.ok(data.land.length > 200)
+  for (const r of data.sea) {
+    assert.equal(r[3], r[7].length)
+    assert.ok(r[7].every(([x, y]) => Math.abs(x - r[1]) < 0.7 && Math.abs(y - r[2]) < 0.7))
+  }
+})

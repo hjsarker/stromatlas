@@ -1,6 +1,7 @@
 {
   "regions": ["fra1"],
   "functions": {
+    "api/wind.mjs": { "maxDuration": 15, "includeFiles": "public/fleet.json" },
     "api/grid.mjs": {
       "maxDuration": 30
     }

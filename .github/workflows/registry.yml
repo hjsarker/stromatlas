@@ -1,0 +1,32 @@
+name: Refresh registered wind capacity
+on:
+  schedule:
+    - cron: '37 7 * * 2'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/registry.py'
+      - '.github/workflows/registry.yml'
+permissions:
+  contents: write
+concurrency: stromatlas-backup
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Extract wind records, validate coverage and retain only public aggregates and offshore geometry
+        run: python3 scripts/registry.py "$RUNNER_TEMP/fleet.json"
+      - name: Publish only the validated register snapshot
+        run: |
+          git fetch --depth=1 origin refs/heads/snapshots
+          git switch -c snapshots FETCH_HEAD
+          cp "$RUNNER_TEMP/fleet.json" fleet.json
+          printf '%s\n' 'Bundesnetzagentur, Marktstammdatenregister (MaStR), https://www.marktstammdatenregister.de/MaStR/Datendownload, dl-de/by-2-0 https://www.govdata.de/dl-de/by-2-0. Grouped wind capacity and rounded locations. The date field gives the source edition.' > FLEET.md
+          git add fleet.json FLEET.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --cached --quiet || git commit -m "Update MaStR wind register"
+          git push origin HEAD:refs/heads/snapshots

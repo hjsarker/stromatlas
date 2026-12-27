@@ -1,13 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Plus, Minus, Maximize2, Layers3, Search, Check, X, Pause, Play } from 'lucide-react'
 import { gw, mw, type Row, type View, type Lang } from './data'
-import { places, sites, links, code, countries, laender, type Point, type Site } from './sites'
+import { places, Sites, links, code, countries, laender, type Point, type Site } from './sites'
 
 type Terrain = { de: Point[][]; land: Point[][]; rivers: Point[][] }
 type Cable = [number, Point[], number, number]
 type Cam = { x: number; y: number; z: number }
 type Shape = { pts: Point[]; lengths: number[]; length: number; amount: number }
-type Layers = { network: boolean; model: boolean; sites: boolean; flows: boolean; cities: boolean }
+type Layers = {
+  network: boolean
+  high: boolean
+  medium: boolean
+  nodes: boolean
+  districts: boolean
+  model: boolean
+  sites: boolean
+  flows: boolean
+  cities: boolean
+}
 type Projection = (p: Point) => Point
 type Props = {
   row: Row
@@ -130,6 +140,7 @@ function drawBase(
   if (layers.network) {
     const nodes = new Set<string>()
     for (const [kv, coords, north, baltic] of grid) {
+      if (kv > 300 ? !layers.high : !layers.medium) continue
       const pts = coords.map(p)
       if (
         pts.every((v) => v[0] < 0) ||
@@ -142,7 +153,7 @@ function drawBase(
       const size = clamp(Math.abs(signal) / 340, 0, 1)
       path(ctx, pts)
       ctx.lineWidth = (kv > 300 ? 0.83 : 0.55) + size * 0.72 + Math.min(1, level / 9)
-      ctx.strokeStyle = kv > 300 ? '#488494' : '#375869'
+      ctx.strokeStyle = kv > 300 ? '#488494' : '#645f92'
       ctx.globalAlpha = view === 'borders' ? 0.38 : 0.73
       ctx.stroke()
       ctx.globalAlpha = 1
@@ -151,7 +162,7 @@ function drawBase(
         ctx.stroke()
         lines.push(shape(signal < 0 ? [...pts].reverse() : pts, signal))
       }
-      if (kv > 300) {
+      if (layers.nodes) {
         nodes.add(pts[0].join(','))
         nodes.add(pts.at(-1)!.join(','))
       }
@@ -160,7 +171,7 @@ function drawBase(
     for (const item of nodes) {
       const [x, y] = item.split(',').map(Number)
       ctx.beginPath()
-      ctx.arc(x, y, level > 2 ? 1.8 : 1.04, 0, Math.PI * 2)
+      ctx.arc(x, y, level > 2 ? 2.45 : 0.94, 0, Math.PI * 2)
       ctx.fill()
     }
   }
@@ -322,12 +333,17 @@ export function AtlasMap({
   animate,
   toggle,
 }: Props) {
+  const sites = useContext(Sites)
   const frame = useRef<HTMLDivElement>(null),
     base = useRef<HTMLCanvasElement>(null),
     fx = useRef<HTMLCanvasElement>(null)
   const [size, resize] = useState([0, 0])
   const [layers, set] = useState<Layers>({
     network: true,
+    high: true,
+    medium: true,
+    nodes: true,
+    districts: false,
     model: true,
     flows: true,
     cities: true,
@@ -343,13 +359,30 @@ export function AtlasMap({
   const left = mobile ? 0 : Math.min(372, Math.max(282, w * 0.29))
   const right = mobile ? 0 : 55
   const x0 = left + (w - left - right) / 2,
-    y0 = mobile && plant ? h * 0.235 : h / 2
+    y0 = mobile && plant ? h * 0.245 : h / 2
   const factor = Math.max(
     1,
     ocean
       ? Math.min((w - left - right - 44) / 5.99, (h - 40) / 2.95)
       : Math.min((h - (mobile ? 48 : 53)) / 9.58, (w - left - right - (mobile ? 83 : 132)) / 8.1),
   )
+  const park = plant?.kind === 'sea' && plant.units ? plant : null
+  const spreadX = park
+    ? Math.max(0.009, ...park.units!.map(([x]) => Math.abs(x - park.pt[0]) * 0.635))
+    : 0.5
+  const spreadY = park
+    ? Math.max(0.009, ...park.units!.map(([, y]) => Math.abs(y - park.pt[1])))
+    : 0.5
+  const fit = park
+    ? clamp(
+        Math.min(
+          ((w - left - right) * (mobile ? 0.33 : 0.31)) / spreadX,
+          (h * (mobile ? 0.115 : 0.31)) / spreadY,
+        ) / factor,
+        1.3,
+        96,
+      )
+    : 3.3
   const scale = factor * cam.z
   const project: Projection = ([x, y]) => [
     x0 + (x - cam.x) * scale * 0.635,
@@ -382,10 +415,10 @@ export function AtlasMap({
   }, [view])
   useEffect(() => {
     if (plant) {
-      move({ x: plant.pt[0], y: plant.pt[1], z: ocean ? (mobile ? 5 : 3.1) : 3.3 })
+      move({ x: plant.pt[0], y: plant.pt[1], z: fit })
       set((x) => ({ ...x, sites: true }))
     } else move(home)
-  }, [plant, view])
+  }, [plant, view, fit])
   useEffect(() => {
     if (!art || !w || !h) return
     const c = canvasSize(base.current!, w, h),
@@ -420,7 +453,7 @@ export function AtlasMap({
   function zoom(by: number, x?: number, y?: number) {
     const { x0, y0, scale } = projectRef.current
     move((c) => {
-      const z = clamp(c.z * by, 0.8, 14),
+      const z = clamp(c.z * by, 0.8, park ? 115 : 14),
         f = (1 - c.z / z) / scale
       return {
         z,
@@ -439,10 +472,15 @@ export function AtlasMap({
     const el = frame.current!
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
-  }, [])
+  }, [!!park])
   const clear = (e: React.PointerEvent) => pointer.current.delete(e.pointerId)
   const taken: Point[] = []
-  const visible = sites.filter((s) => (ocean ? s.kind === 'sea' : view === 'grid'))
+  const closePark = park && cam.z >= fit * 0.47
+  const visible = sites.filter((s) =>
+    ocean
+      ? s.kind === 'sea' && (!closePark || park === s)
+      : view === 'grid' && (s.kind !== 'wind' || s === plant || layers.districts),
+  )
   if (plant) visible.sort((a, b) => (a === plant ? -1 : b === plant ? 1 : 0))
   const visibleSites = visible.filter((s) => {
     const xy = project(s.pt)
@@ -453,6 +491,10 @@ export function AtlasMap({
   })
   const toggles: [keyof Layers, string][] = [
     ['network', t('Transmission grid', 'Übertragungsnetz')],
+    ['high', '380 kV'],
+    ['medium', '220 kV'],
+    ['nodes', t('Grid nodes', 'Netzknoten')],
+    ['districts', t('Onshore wind by district', 'Wind an Land je Kreis')],
     ['model', t('Offshore flow model', 'Offshore-Flussmodell')],
     ['cities', t('City names', 'Städte')],
     ['sites', t('Selected plants', 'Ausgewählte Anlagen')],
@@ -504,6 +546,39 @@ export function AtlasMap({
           {t('Retry loading the map', 'Karte erneut laden')}
         </button>
       )}
+      {closePark &&
+        layers.sites &&
+        park?.units?.map((unit, i) => {
+          const [left, top] = project(unit)
+          const size = clamp(scale * 0.0045, mobile ? 3 : 5, mobile ? 10 : 17)
+          if (left < -15 || left > w + 15 || top < -12 || top > h + 18) return null
+          return (
+            <div
+              key={i}
+              style={{
+                left,
+                top,
+                width: size,
+                height: size * 1.14,
+                animationDelay: -(i % 9) + 's',
+              }}
+              className="turbine"
+              aria-hidden="true"
+            >
+              {size > 7 ? <Rotor active={animate} /> : <i />}
+            </div>
+          )
+        })}
+      {closePark && layers.sites && (
+        <div
+          className="scale-strip"
+          style={{
+            width: (scale * (scale > 9000 ? 0.5 : scale > 4500 ? 1 : scale > 2000 ? 2 : 5)) / 111.2,
+          }}
+        >
+          {scale > 9000 ? '500 m' : scale > 4500 ? '1 km' : scale > 2000 ? '2 km' : '5 km'}
+        </div>
+      )}
       {layers.sites &&
         visibleSites.map((s) => {
           const [left, top] = project(s.pt)
@@ -512,11 +587,22 @@ export function AtlasMap({
               key={s.name}
               onClick={() => pick(s)}
               aria-label={s.name + ' · ' + mw(s.mw, de, s.mw % 1 ? 1 : 0) + ' MW'}
-              className={'site ' + s.kind + (plant === s ? ' selected' : '')}
-              style={{ left, top }}
+              className={
+                'site ' + s.kind + (plant === s ? ' selected' : '') + (closePark ? ' cluster' : '')
+              }
+              style={{
+                left,
+                top: closePark ? top - spreadY * scale - (mobile ? 19 : 36) : top,
+                ...(s.kind === 'wind'
+                  ? { '--pin': clamp(3 + Math.sqrt(s.mw) / 4, 5, 16) + 'px' }
+                  : {}),
+              }}
             >
-              {s.kind === 'sea' ? <Rotor active={animate} /> : <i />}
-              <span>{s.name}</span>
+              {closePark ? null : s.kind === 'sea' ? <Rotor active={animate} /> : <i />}
+              <span>
+                {s.name}
+                {closePark && ' · ' + s.count + ' ' + t('turbines', 'Turbinen')}
+              </span>
             </button>
           )
         })}
@@ -597,6 +683,8 @@ export function AtlasMap({
               .filter(
                 ([k]) =>
                   !(
+                    (k === 'districts' && view !== 'grid') ||
+                    (['nodes', 'high', 'medium'].includes(k) && !layers.network) ||
                     (k === 'flows' && ocean) ||
                     (k === 'sites' && view === 'borders') ||
                     (k === 'model' && view === 'borders')
@@ -611,6 +699,9 @@ export function AtlasMap({
                     set((x) => ({
                       ...x,
                       [k]: !x[k],
+                      ...(k === 'districts' && !x.districts ? { sites: true } : {}),
+                      ...(k === 'medium' && x.medium && !x.high ? { high: true } : {}),
+                      ...(k === 'high' && x.high && !x.medium ? { medium: true } : {}),
                       ...(k === 'network' && x.network
                         ? { model: false }
                         : k === 'model' && !x.model
@@ -666,13 +757,25 @@ export function AtlasMap({
             )}
           </>
         )}
-        {layers.model && view !== 'borders' && row.r && (
+        {!closePark && layers.model && view !== 'borders' && row.r && (
           <span className="model">
             <i /> {t('Offshore model', 'Offshore-Modell')}
           </span>
         )}
       </div>
       <div className="credit">
+        {layers.sites && view !== 'borders' && (
+          <>
+            <a
+              href="https://www.marktstammdatenregister.de/MaStR/Datendownload"
+              target="_blank"
+              rel="noreferrer"
+            >
+              BNetzA · MaStR
+            </a>{' '}
+            ·{' '}
+          </>
+        )}
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
           © OpenStreetMap
         </a>{' '}
