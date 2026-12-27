@@ -367,8 +367,10 @@ export function AtlasMap({
       : Math.min((h - (mobile ? 48 : 53)) / 9.58, (w - left - right - (mobile ? 83 : 132)) / 8.1),
   )
   const park = plant?.kind === 'sea' && plant.units ? plant : null
+  // Match the local east-west scale to latitude in close-ups.
+  const longitudeFactor = park ? Math.cos((park.pt[1] * Math.PI) / 180) : 0.635
   const spreadX = park
-    ? Math.max(0.009, ...park.units!.map(([x]) => Math.abs(x - park.pt[0]) * 0.635))
+    ? Math.max(0.009, ...park.units!.map(([x]) => Math.abs(x - park.pt[0]) * longitudeFactor))
     : 0.5
   const spreadY = park
     ? Math.max(0.009, ...park.units!.map(([, y]) => Math.abs(y - park.pt[1])))
@@ -385,11 +387,11 @@ export function AtlasMap({
     : 3.3
   const scale = factor * cam.z
   const project: Projection = ([x, y]) => [
-    x0 + (x - cam.x) * scale * 0.635,
+    x0 + (x - cam.x) * scale * longitudeFactor,
     y0 + (cam.y - y) * scale,
   ]
-  const projectRef = useRef({ scale, x0, y0 })
-  projectRef.current = { scale, x0, y0 }
+  const projectRef = useRef({ scale, x0, y0, longitudeFactor })
+  projectRef.current = { scale, x0, y0, longitudeFactor }
   const [art, assets] = useState<[Terrain, Cable[]] | null>(null)
   const [error, failed] = useState(false)
   useLayoutEffect(() => {
@@ -408,12 +410,12 @@ export function AtlasMap({
       .then(([a, b]) => assets([a, b]))
       .catch(() => failed(true))
   }, [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     move(home)
     open(false)
     set((x) => ({ ...x, sites: true, flows: true }))
   }, [view])
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (plant) {
       move({ x: plant.pt[0], y: plant.pt[1], z: fit })
       set((x) => ({ ...x, sites: true }))
@@ -451,13 +453,13 @@ export function AtlasMap({
     return () => cancelAnimationFrame(id)
   }, [cam, w, h, art, row, layers, animate, view, de])
   function zoom(by: number, x?: number, y?: number) {
-    const { x0, y0, scale } = projectRef.current
+    const { x0, y0, scale, longitudeFactor } = projectRef.current
     move((c) => {
       const z = clamp(c.z * by, 0.8, park ? 115 : 14),
         f = (1 - c.z / z) / scale
       return {
         z,
-        x: clamp(c.x + (((x ?? x0) - x0) * f) / 0.635, 2, 19),
+        x: clamp(c.x + (((x ?? x0) - x0) * f) / longitudeFactor, 2, 19),
         y: clamp(c.y - ((y ?? y0) - y0) * f, 45, 59),
       }
     })
@@ -532,7 +534,7 @@ export function AtlasMap({
           } else
             move((c) => ({
               ...c,
-              x: clamp(c.x - (b[0] - a[0]) / (scale * 0.635), 2, 19),
+              x: clamp(c.x - (b[0] - a[0]) / (scale * longitudeFactor), 2, 19),
               y: clamp(c.y + (b[1] - a[1]) / scale, 45, 59),
             }))
         }}
@@ -730,7 +732,10 @@ export function AtlasMap({
         <button title={t('Zoom out', 'Verkleinern')} onClick={() => zoom(1 / 1.35)}>
           <Minus />
         </button>
-        <button title={t('Reset map', 'Ansicht zurücksetzen')} onClick={() => move(home)}>
+        <button
+          title={t('Reset map', 'Ansicht zurücksetzen')}
+          onClick={() => move(plant ? { x: plant.pt[0], y: plant.pt[1], z: fit } : home)}
+        >
           <Maximize2 />
         </button>
         <button
