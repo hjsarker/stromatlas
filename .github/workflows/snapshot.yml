@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - 'api/grid.mjs'
+      - 'scripts/snapshot.mjs'
       - '.github/workflows/snapshot.yml'
 permissions:
   contents: write
@@ -22,11 +23,26 @@ jobs:
           node-version: '24'
       - run: npm install --ignore-scripts --omit=dev --no-audit --no-fund
       - name: Fetch and validate an independent snapshot
-        run: node scripts/snapshot.mjs "$RUNNER_TEMP/grid.json"
-      - name: Update only the recovery branch
+        id: snapshot
         run: |
+          previous=""
           if git ls-remote --exit-code origin refs/heads/snapshots; then
             git fetch --depth=1 origin refs/heads/snapshots
+            previous="$RUNNER_TEMP/previous.json"
+            git show FETCH_HEAD:grid.json > "$previous"
+          elif [ "$?" -ne 2 ]; then
+            exit 1
+          fi
+          target="$RUNNER_TEMP/grid.json"
+          if ! node scripts/snapshot.mjs "$target" "$previous"; then
+            echo "Retrying with a fresh process in 60 seconds"
+            sleep 60
+            node scripts/snapshot.mjs "$target" "$previous" --after-retry
+          fi
+      - name: Update only the recovery branch
+        if: steps.snapshot.outputs.publish == 'true'
+        run: |
+          if [ -f "$RUNNER_TEMP/previous.json" ]; then
             git switch -c snapshots FETCH_HEAD
           else
             git switch --orphan snapshots

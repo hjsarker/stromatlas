@@ -144,7 +144,7 @@ export function assemble(fields, cbpf, check, now, options = {}) {
     const values = fields.map((f) => f?.get(t) ?? null)
     const mix = values.slice(0, 11)
     const parts = values.slice(12)
-    if (values[0] == null && values[11] == null && !flow.has(t)) continue
+    if (values.every((v) => v == null) && !flow.has(t) && !options.price?.has(t)) continue
     const regional =
       parts.every((n) => n != null) &&
       values[0] != null &&
@@ -165,7 +165,33 @@ export function assemble(fields, cbpf, check, now, options = {}) {
   return { version: 1, generated: now, rows, frequency: options.frequency ?? null }
 }
 
-export async function collect(now = Date.now(), read = request) {
+// SMARD publishes weekly blocks independently, including at the Monday rollover.
+async function seriesFor([id, area], start, now, read, report) {
+  const base = root + id + '/' + area + '/'
+  const index = await read(base + 'index_quarterhour.json', 240000)
+  if (!Array.isArray(index?.timestamps)) throw Error('missing weekly index')
+  const weeks = [
+    ...new Set(index.timestamps.filter((x) => Number.isSafeInteger(x) && x <= now)),
+  ].sort((a, b) => a - b)
+  const blocks = weeks.slice(Math.max(0, weeks.findLastIndex((x) => x <= start)))
+  if (!blocks.length || blocks.length > 3) throw Error('invalid weekly index')
+  const prefix = base + id + '_' + area + '_quarterhour_'
+  const data = await Promise.all(
+    blocks.map(async (stamp) => {
+      try {
+        const block = await read(prefix + stamp + '.json', stamp === weeks.at(-1) ? 240000 : 3600000)
+        if (!Array.isArray(block?.series)) throw Error('missing series')
+        return block
+      } catch (error) {
+        report(id, area, 'block ' + stamp + ': ' + error.message)
+        return null
+      }
+    }),
+  )
+  return smard(data, id === 4169)
+}
+
+export async function collect(now = Date.now(), read = request, report = () => {}) {
   const start = now - 180 * 3600000
   const ec = async (path) =>
     read(
@@ -187,32 +213,13 @@ export async function collect(now = Date.now(), read = request) {
     .catch(() => null)
   const borders = ec('cbpf'),
     check = ec('public_power')
-  const index = await read(root + '1225/DE/index_quarterhour.json', 600000)
-  const weeks = [
-    ...new Set(index.timestamps.filter((x) => Number.isSafeInteger(x) && x <= now)),
-  ].sort((a, b) => a - b)
-  const blocks = weeks.slice(
-    Math.max(
-      0,
-      weeks.findLastIndex((x) => x <= start),
-    ),
-  )
-  if (!blocks.length || blocks.length > 3) throw Error('Invalid SMARD index')
   const fields = await Promise.all(
     [...sources, [4169, 'DE-LU'], [3791, 'DE'], [125, 'DE'], [123, 'DE']].map(
-      async ([id, area]) => {
-        const prefix = root + id + '/' + area + '/' + id + '_' + area + '_quarterhour_'
-        return smard(
-          await Promise.all(
-            blocks.map((stamp) =>
-              read(prefix + stamp + '.json', stamp === weeks.at(-1) ? 240000 : 3600000).catch(
-                () => null,
-              ),
-            ),
-          ),
-          id === 4169,
-        )
-      },
+      ([id, area]) =>
+        seriesFor([id, area], start, now, read, report).catch((error) => {
+          report(id, area, 'index: ' + error.message)
+          return new Map()
+        }),
     ),
   )
   return assemble(fields.slice(0, 14), await borders, await check, now, {

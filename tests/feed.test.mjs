@@ -242,3 +242,56 @@ test('registry has attributed aggregates and individual offshore coordinates', (
     assert.ok(r[7].every(([x, y]) => Math.abs(x - r[1]) < 0.7 && Math.abs(y - r[2]) < 0.7))
   }
 })
+
+import { validateBackup } from '../scripts/snapshot.mjs'
+
+test('Monday demand and prices advance even when offshore wind is still on Sunday', async () => {
+  const monday = Date.parse('2026-12-27T23:00Z')
+  const sunday = monday - step
+  const prior = monday - 7 * 86400000
+  const errors = []
+  async function read(url) {
+    if (url.includes('energy-charts')) throw Error('unavailable')
+    if (url.endsWith('index_quarterhour.json')) {
+      if (url.includes('/4068/')) return { timestamps: [] }
+      return { timestamps: url.includes('/1225/DE/') ? [prior] : [prior, monday] }
+    }
+    const current = url.endsWith('_' + monday + '.json')
+    if (current && url.includes('/1225/DE/')) throw Error('unpublished')
+    return { series: [[current ? monday : sunday, 12]] }
+  }
+  const d = await collect(monday + step, read, (...args) => errors.push(args))
+  assert.deepEqual(errors, [[4068, 'DE', 'index: invalid weekly index']])
+  assert.equal(latest(d).t, sunday)
+  const next = d.rows.at(-1)
+  assert.equal(next.t, monday)
+  assert.equal(next.m[0], null)
+  assert.equal(next.m[1], 48)
+  assert.equal(next.l, 48)
+  assert.equal(next.price, 12)
+})
+
+const backupAt = (end, n = 96) => ({
+  version: 1, generated: end + step,
+  rows: Array.from({ length: n }, (_, i) => row(end - (n - 1 - i) * step)),
+})
+test('delay requires retry, good coverage and a recent existing backup', () => {
+  const now = ts + 72 * step
+  const prior = backupAt(ts - step)
+  const delayed = backupAt(ts)
+  assert.throws(() => validateBackup(delayed, now, prior), /freshness/)
+  assert.equal(validateBackup(delayed, now, prior, true), null)
+  for (const bad of [null, backupAt(now - 145 * step), backupAt(ts, 79)])
+    assert.throws(() => validateBackup(delayed, now, bad, true), /freshness/)
+  assert.throws(() => validateBackup(backupAt(ts, 79), now, prior, true), /79\/96/)
+  assert.throws(() => validateBackup(null, now, prior, true), /Invalid/)
+  assert.throws(() => validateBackup(backupAt(ts - 2 * step), now, prior, true), /newer/)
+})
+test('retry may publish fresh data without relaxing the age or coverage checks', () => {
+  const now = ts + 32 * step
+  const fresh = backupAt(ts, 80)
+  assert.equal(latest(validateBackup(fresh, now)).t, ts)
+  assert.throws(() => validateBackup(fresh, now + 1), /freshness/)
+  assert.equal(latest(validateBackup(fresh, now, backupAt(ts - step), true)).t, ts)
+  assert.throws(() => validateBackup(backupAt(ts, 79), now), /79\/96/)
+})
