@@ -2,9 +2,9 @@
 
 ## Electricity
 
-**Bundesnetzagentur | SMARD.de** ([portal](https://www.smard.de/home/downloadcenter/download-marktdaten), [reuse terms](https://www.smard.de/home/datennutzung), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Generation and load use Germany. The day-ahead price uses the combined Germany and Luxembourg bidding zone (filter 4169, DE-LU). Prices are already in €/MWh and retain zero and negative values. German forecasts use filters 3791 for offshore wind, 123 for onshore wind and 125 for solar. The site keeps forecasts separate from reported generation. Regional values use the TenneT and 50Hertz control areas. Data are resampled only by converting energy to interval-average power. The 15-minute observations can include extrapolations and are revised.
+**Bundesnetzagentur | SMARD.de** ([portal](https://www.smard.de/home/downloadcenter/download-marktdaten), [reuse terms](https://www.smard.de/home/datennutzung), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Generation and load use Germany. The day-ahead price uses the combined Germany and Luxembourg bidding zone (filter 4169, DE-LU). Prices are already in €/MWh and retain zero and negative values. German forecasts use filters 3791 for offshore wind, 123 for onshore wind, 125 for solar and 411 for demand. The site keeps forecasts separate from reported generation. Regional values use the TenneT and 50Hertz control areas. Data are resampled only by converting energy to interval-average power. The 15-minute observations can include extrapolations and are revised.
 
-**Fraunhofer ISE | Energy-Charts.info** ([API](https://api.energy-charts.info/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The v2 physical flow endpoint supplies GW for neighbouring systems. Positive means a net import to Germany. Negative means an export. Each country is shown as one route regardless of cable count. We require all eleven reported values and a sum agreeing within 12 MW to allow for rounding. The public power endpoint supplies a second series for offshore wind. Agreement checks the two publishing paths. They may share the same underlying sources.
+**Fraunhofer ISE | Energy-Charts.info** ([API](https://api.energy-charts.info/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The v2 physical flow endpoint supplies GW for neighbouring systems. Positive means a net import to Germany. Negative means an export. Each country is shown as one route regardless of cable count. We require all eleven reported values and a sum agreeing within 12 MW to allow for rounding. The public power endpoint supplies German 15-minute onshore and offshore wind, solar and load values in MW when SMARD has gaps. Grid load definitions can differ between publishers. The offshore comparison excludes intervals filled from Energy-Charts. Agreement checks the two publishing paths. They may share the same underlying sources.
 
 The frequency endpoint supplies observations from DE-Freiburg. The latest valid measurement has its own timestamp. The range covers the available samples in the preceding 15 minutes. A sample older than 20 minutes is hidden from the header. Frequency is independent of the selected quarter hour.
 
@@ -24,7 +24,8 @@ The [public endpoint](https://stromatlas-hjsarker.vercel.app/api/grid) returns v
 | b | Austria, Belgium, Czechia, Denmark, France, Luxembourg, Netherlands, Norway, Poland, Sweden, Switzerland |
 | c | Energy-Charts offshore reading for comparison |
 | price | DE-LU day-ahead price in €/MWh |
-| offshore, onshore, solar | SMARD forecasts in MW for the same interval |
+| ec | Names of reported fields supplied by Energy-Charts when missing from SMARD |
+| offshore, onshore, solar, demand | SMARD forecasts in MW for the same interval |
 
 One quarter-hour of 1 MWh equals 4 MW average. A null is never changed to zero. The wind-to-demand percentage can exceed 100% and is not the fraction of local consumption attributable to wind.
 

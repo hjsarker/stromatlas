@@ -26,6 +26,7 @@ try {
     )
     await page.route('**/api/wind', (r) => r.abort())
     await page.route('**/snapshots/fleet.json', (r) => r.abort())
+    await page.route('**/snapshots/grid.json', (r) => r.abort())
     await page.goto(destination)
     const nav = page.locator('nav')
     const button = (name) => page.getByRole('button', { name, exact: true })
@@ -98,6 +99,56 @@ try {
     assert.deepEqual(errors, [])
     await page.close()
     console.log(width, height, 'OK')
+  }
+  for (const width of [1440, 360]) {
+    const page = await browser.newPage({
+      viewport: { width, height: 800 },
+      reducedMotion: 'reduce',
+    })
+    const d = JSON.parse(feed)
+    const t = Math.floor(Date.now() / 900000) * 900000 - 900000
+    const projected = {
+      t,
+      m: Array(11).fill(null),
+      l: null,
+      r: null,
+      b: null,
+      c: null,
+      offshore: 6600,
+      onshore: 29000,
+      solar: 1500,
+      demand: 50000,
+    }
+    d.rows = [projected]
+    d.generated = t + 900000
+    await page.route('**/archive.json', (r) => r.abort())
+    await page.route('**/api/grid', (r) =>
+      r.fulfill({ json: d, headers: { 'Access-Control-Allow-Origin': '*' } }),
+    )
+    await page.goto(destination)
+    const title = page.locator('.hero span').first()
+    await page.locator('.hero .predicted').waitFor({ state: 'attached', timeout: 8000 })
+    if (width === 360) {
+      assert.match(await page.locator('.sheet-handle').innerText(), /Wind forecast/i)
+      await page.locator('.sheet-handle').click()
+    }
+    assert.equal(await title.textContent(), 'Wind forecast')
+    assert.match(await page.locator('.main-value').innerText(), /35.6/)
+    assert.match(await page.locator('.two').first().innerText(), /Demand forecast/)
+    assert.equal(await page.locator('.forecast-bar').count(), 3)
+    assert.equal(await page.locator('.ratio').count(), 0)
+    assert.ok(await page.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    d.generated++
+    d.rows = [
+      { ...projected, m: [6000, 24000, 1400, ...Array(8).fill(null)], l: 51000, ec: ['offshore'] },
+    ]
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.locator('.hero .muted').waitFor({ state: 'attached', timeout: 8000 })
+    assert.equal(await title.textContent(), 'Total wind power')
+    assert.equal(await page.locator('.forecast-bar').count(), 0)
+    assert.equal(await page.locator('.ratio').count(), 1)
+    await page.close()
+    console.log(width, 'forecast and automatic recovery OK')
   }
   const offline = await browser.newPage()
   const failed = []

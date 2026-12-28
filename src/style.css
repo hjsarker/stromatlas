@@ -2406,3 +2406,14 @@ header .actions {
     margin-top: 5px;
   }
 }
+
+.hero .predicted,
+.two .predicted,
+.timings .predicted,
+.line-title .predicted {
+  color: #ffca76;
+  font-size: 12px;
+}
+.sources .forecast-bar em {
+  mask-image: repeating-linear-gradient(90deg, black 0 4px, transparent 4px 7px);
+}

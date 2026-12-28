@@ -272,7 +272,8 @@ test('Monday demand and prices advance even when offshore wind is still on Sunda
 })
 
 const backupAt = (end, n = 96) => ({
-  version: 1, generated: end + step,
+  version: 1,
+  generated: end + step,
   rows: Array.from({ length: n }, (_, i) => row(end - (n - 1 - i) * step)),
 })
 test('delay requires retry, good coverage and a recent existing backup', () => {
@@ -294,4 +295,95 @@ test('retry may publish fresh data without relaxing the age or coverage checks',
   assert.throws(() => validateBackup(fresh, now + 1), /freshness/)
   assert.equal(latest(validateBackup(fresh, now, backupAt(ts - step), true)).t, ts)
   assert.throws(() => validateBackup(backupAt(ts, 79), now), /79\/96/)
+})
+
+import { displayEnd, displayField, reading, windForecast, preferSnapshot } from '../src/data.ts'
+const ecPower = (values) => ({
+  endpoint: 'public_power',
+  unit: 'MW',
+  country: 'de',
+  interval_minutes: 15,
+  data: [{ timestamp: new Date(ts).toISOString(), values }],
+})
+const standby = ecPower({ wind_offshore: 2500, wind_onshore: 10000, solar: 1200, load: 40200 })
+const emptyFields = () => sources.map(() => new Map())
+test('use Energy-Charts per missing metric, keep reported zero, prefer SMARD on return', () => {
+  const fields = emptyFields()
+  fields[2].set(ts, 0)
+  fields[1].set(ts, 6000)
+  const first = assemble(fields, null, standby, ts + step)
+  assert.deepEqual(first.rows[0].ec, ['offshore', 'demand'])
+  assert.equal(first.rows[0].m[2], 0)
+  assert.equal(displayField('grid', first.rows[0]), 8500)
+  assert.equal(reading(first.rows[0], 'demand').source, 'Energy-Charts')
+  assert.equal(reading(first.rows[0], 'solar').source, 'SMARD')
+  fields[0].set(ts, 2600)
+  fields[11].set(ts, 41200)
+  const restored = merge(first, assemble(fields, null, standby, ts + step))
+  assert.equal(restored.rows[0].ec, undefined)
+  assert.equal(restored.rows[0].c, 2500)
+  assert.equal(wind(restored.rows[0]), 8600)
+  const outage = merge(restored, assemble(emptyFields(), null, standby, ts + step))
+  assert.equal(outage.rows[0].l, 41200)
+  assert.equal(outage.rows[0].m[0], 2600)
+  assert.equal(outage.rows[0].ec, undefined)
+})
+test('reject invalid secondary values and feeds without importing forecasts as measurements', () => {
+  for (const bad of [
+    { country: 'at' },
+    { interval_minutes: 60 },
+    { unit: 'GW' },
+    { endpoint: 'forecast' },
+    { data: [] },
+    { data: [{ ...standby.data[0], timestamp: new Date(ts + 1).toISOString() }] },
+  ])
+    assert.equal(assemble(emptyFields(), null, { ...standby, ...bad }, ts + step).rows.length, 0)
+  const corrupt = ecPower({ wind_onshore: -2, wind_offshore: 999999, load: 0, solar: '10' })
+  assert.equal(assemble(emptyFields(), null, corrupt, ts + step).rows.length, 0)
+})
+test('forecast-only display remains distinct from actuals, backup and market calculations', async () => {
+  const d = await collect(ts + step, async (url) => {
+    if (url.includes('energy-charts')) throw Error('unavailable')
+    if (url.includes('index_quarterhour')) return { timestamps: [ts] }
+    const id = url.split('/chart_data/')[1].split('/')[0]
+    const mw = { 3791: 2000, 123: 12000, 125: 0, 411: 52000 }[id]
+    return { series: mw == null ? [] : [[ts, mw / 4]] }
+  })
+  assert.equal(parse(d), null)
+  assert.ok(parse(d, true))
+  assert.equal(displayEnd(d, 'grid'), ts)
+  assert.equal(displayField('grid', d.rows[0]), 14000)
+  assert.equal(windForecast(d.rows[0], 'grid'), true)
+  assert.equal(reading(d.rows[0], 'demand').value, 52000)
+  assert.equal(reading(d.rows[0], 'solar').value, 0)
+  assert.equal(wind(d.rows[0]), null)
+  assert.equal(d.rows[0].l, null)
+  assert.equal(marketStats([{ ...d.rows[0], price: 42 }]).capture, null)
+  assert.throws(() => validateBackup(d, ts + step), /Invalid/)
+})
+test('advance after reporting delay, keep border time separate, replace forecasts on refresh', () => {
+  const t = ts + step * 6
+  const projected = {
+    ...row(t),
+    m: [null, 5000, ...mix.slice(2)],
+    offshore: 2200,
+    demand: 47000,
+    l: null,
+    b: null,
+  }
+  const a = { version: 1, generated: t + step, rows: [row(ts), projected] }
+  assert.equal(latest(a).t, ts)
+  assert.equal(displayEnd(a, 'grid'), t)
+  assert.equal(displayEnd(a, 'borders'), ts)
+  assert.equal(displayField('grid', projected), 7200)
+  assert.equal(windowFor(a, 0, displayEnd(a, 'grid')).at(-1).t, t)
+  const b = {
+    ...a,
+    generated: a.generated + 1,
+    rows: [row(ts), { ...row(t), demand: 47000, b: null }],
+  }
+  assert.equal(preferSnapshot(a, b), b)
+  assert.equal(preferSnapshot(b, a), b)
+  assert.equal(windForecast(b.rows[1], 'grid'), false)
+  assert.equal(displayEnd(b, 'grid'), t)
 })

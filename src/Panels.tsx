@@ -27,6 +27,11 @@ import { Sites, code, countries, laender, type Site } from './sites'
 import {
   gw,
   forecast,
+  reading,
+  displayedWind,
+  displayField,
+  windForecast,
+  type Metric,
   mw,
   net,
   quarter,
@@ -58,11 +63,13 @@ type PanelProps = Common & {
 }
 export function Trace({
   values,
+  predictions,
   color = sea,
   filled = false,
   id = 'wind',
 }: {
   values: (number | null)[]
+  predictions?: boolean[]
   color?: string
   filled?: boolean
   id?: string
@@ -70,13 +77,20 @@ export function Trace({
   const defined = values.filter((x): x is number => x != null)
   const top = Math.max(1, ...defined),
     bottom = Math.min(...defined, top - 5)
-  let points: string[][] = []
+  const points: { part: string[]; predicted: boolean }[] = []
   values.forEach((v, i) => {
     if (v == null) return
-    if (!i || values[i - 1] == null) points.push([])
+    const predicted = !!predictions?.[i]
+    const previous = points.at(-1)
+    if (!i || values[i - 1] == null || previous?.predicted !== predicted) {
+      const join = previous && values[i - 1] != null ? previous.part.slice(-1) : []
+      points.push({ part: join, predicted })
+    }
     points
       .at(-1)!
-      .push(1 + (i * 498) / (values.length - 1) + ',' + (48 - (43 * (v - bottom)) / (top - bottom)))
+      .part.push(
+        1 + (i * 498) / (values.length - 1) + ',' + (48 - (43 * (v - bottom)) / (top - bottom)),
+      )
   })
   return (
     <svg className="trace" viewBox="0 0 500 52" preserveAspectRatio="none" aria-hidden="true">
@@ -86,9 +100,9 @@ export function Trace({
           <stop offset="1" stopColor={color} stopOpacity=".01" />
         </linearGradient>
       </defs>
-      {points.map((part, i) => (
+      {points.map(({ part, predicted }, i) => (
         <g key={i}>
-          {filled && (
+          {filled && !predicted && (
             <polygon
               points={
                 part.join(' ') +
@@ -106,7 +120,8 @@ export function Trace({
             strokeWidth="1.8"
             points={part.join(' ')}
             fill="none"
-            stroke={color}
+            stroke={predicted ? '#ffca76' : color}
+            strokeDasharray={predicted ? '4 3' : undefined}
             strokeLinejoin="round"
             strokeLinecap="round"
           />
@@ -116,11 +131,14 @@ export function Trace({
   )
 }
 function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
-  const w = wind(row)
+  const w = displayedWind(row)
+  const predicted = windForecast(row, 'grid')
+  const load = reading(row, 'demand')
+  const keys: Metric[] = ['onshore', 'offshore', 'solar']
   const types: [string, number | null, string, typeof Wind][] = [
-    [t('Onshore wind', 'Wind an Land'), row.m[1], sky, Wind],
-    [t('Offshore wind', 'Wind auf See'), row.m[0], sea, Waves],
-    [t('Solar', 'Solar'), row.m[2], '#ffca65', Sun],
+    [t('Onshore wind', 'Wind an Land'), reading(row, 'onshore').value, sky, Wind],
+    [t('Offshore wind', 'Wind auf See'), reading(row, 'offshore').value, sea, Waves],
+    [t('Solar', 'Solar'), reading(row, 'solar').value, '#ffca65', Sun],
     [t('Biomass', 'Biomasse'), row.m[3], '#a4d980', Leaf],
     [t('Hydro', 'Wasserkraft'), row.m[4], '#8398ff', Droplet],
     [t('Coal', 'Kohle'), total([row.m[6], row.m[7]]), '#a2afc6', Factory],
@@ -147,7 +165,11 @@ function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
       </div>
       <div className="hero">
         <div>
-          <span className="muted">{t('Total wind power', 'Windleistung gesamt')}</span>
+          <span className={predicted ? 'predicted' : 'muted'}>
+            {predicted
+              ? t('Wind forecast', 'Windprognose')
+              : t('Total wind power', 'Windleistung gesamt')}
+          </span>
           <div className="main-value">
             {gw(w, de)}
             <small>GW</small>
@@ -157,19 +179,28 @@ function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
           className="mini"
           title={t('Wind over the past 24 hours', 'Wind der letzten 24 Stunden')}
         >
-          <Trace values={rows.map(wind)} filled id="overview" />
+          <Trace
+            values={rows.map(displayedWind)}
+            predictions={rows.map((r) => windForecast(r, 'grid'))}
+            filled
+            id="overview"
+          />
         </div>
       </div>
-      {w != null && row.l && (
+      {w != null && !predicted && row.l && (
         <div className="ratio">
           <b>{mw((w / row.l) * 100, de, 1)}%</b> {t('of grid demand', 'der Netzlast')}
         </div>
       )}
       <div className="two">
         <div>
-          <span>{t('Grid demand', 'Netzlast')}</span>
+          <span className={load.source === 'Forecast' ? 'predicted' : ''}>
+            {load.source === 'Forecast'
+              ? t('Demand forecast', 'Lastprognose')
+              : t('Grid demand', 'Netzlast')}
+          </span>
           <strong>
-            {gw(row.l, de)} <small>GW</small>
+            {gw(load.value, de)} <small>GW</small>
           </strong>
         </div>
         <button onClick={() => go('borders')}>
@@ -184,7 +215,13 @@ function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
             <ChevronRight size={13} />
           </span>
           <strong>
-            {gw(cross == null ? null : Math.abs(cross), de)} <small>GW</small>
+            {cross == null ? (
+              <small>{t('View latest', 'Letzte Werte')}</small>
+            ) : (
+              <>
+                {gw(Math.abs(cross), de)} <small>GW</small>
+              </>
+            )}
           </strong>
         </button>
       </div>
@@ -201,6 +238,7 @@ function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
       )}
       <div className="sources">
         {types.map(([name, value, color, Icon], i) => {
+          const isForecast = i < 3 && reading(row, keys[i]).source === 'Forecast'
           const contents = (
             <>
               <Icon size={16} color={color} />
@@ -208,7 +246,7 @@ function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
                 {name}
                 {i <= 1 && <ChevronRight size={12} />}
               </span>
-              <i>
+              <i className={isForecast ? 'forecast-bar' : ''}>
                 <em
                   style={{
                     background: color,
@@ -221,17 +259,12 @@ function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
                 />
               </i>
               <b>
-                {value === null ? (
-                  <span className="pending">
-                    {i === 2 && row.solar != null ? (
-                      <span title={t('Forecast only', 'Nur Prognose')}>
-                        {gw(row.solar, de)}
-                        {de ? ' Pro.' : ' fcst'}
-                      </span>
-                    ) : (
-                      t('Pending', 'Offen')
-                    )}
+                {isForecast ? (
+                  <span className="pending" title={t('Forecast', 'Prognose')}>
+                    {gw(value, de)} {de ? 'Pro.' : 'fcst'}
                   </span>
+                ) : value === null ? (
+                  <span className="pending">{t('Pending', 'Offen')}</span>
                 ) : value > 0 && value < 50 ? (
                   de ? (
                     '<0,1'
@@ -256,8 +289,8 @@ function Overview({ row, rows, t, de, go, help, search }: PanelProps) {
       {sum === null && (
         <button className="incomplete" onClick={help}>
           <i />
-          {row.m[2] === null && row.solar != null
-            ? t('Solar forecast only · no reported total', 'Solar nur Prognose · keine Summe')
+          {keys.some((k) => reading(row, k).source === 'Forecast')
+            ? t('fcst = forecast · reported total pending', 'Pro. = Prognose · Summe noch offen')
             : t('Why is a reading missing?', 'Warum fehlen Daten?')}
         </button>
       )}
@@ -282,14 +315,23 @@ function Offshore({ row, rows, t, de, pick, go }: PanelProps) {
       </div>
       <div className="hero">
         <div>
-          <span className="muted">{t('German offshore output', 'Offshore-Einspeisung')}</span>
+          <span className={windForecast(row, 'offshore') ? 'predicted' : 'muted'}>
+            {windForecast(row, 'offshore')
+              ? t('Offshore forecast', 'Offshore-Prognose')
+              : t('German offshore output', 'Offshore-Einspeisung')}
+          </span>
           <div className="main-value">
-            {gw(row.m[0], de, 2)}
+            {gw(displayField('offshore', row), de, 2)}
             <small>GW</small>
           </div>
         </div>
         <div className="mini">
-          <Trace values={rows.map((d) => d.m[0])} id="off" filled />
+          <Trace
+            values={rows.map((d) => displayField('offshore', d))}
+            predictions={rows.map((d) => windForecast(d, 'offshore'))}
+            id="off"
+            filled
+          />
         </div>
       </div>
       <div className="two">
@@ -559,7 +601,7 @@ export function Panel(props: PanelProps) {
   useEffect(() => {
     if (border != null) scroll.current?.querySelector('.open')?.scrollIntoView({ block: 'nearest' })
   }, [border])
-  const v = view === 'borders' ? net(row) : view === 'offshore' ? row.m[0] : wind(row)
+  const v = displayField(view, row)
   return (
     <aside
       className={'panel surface ' + (expanded ? 'expanded ' : '') + (detail ? 'show-detail' : '')}
@@ -569,13 +611,17 @@ export function Panel(props: PanelProps) {
         <span>
           {detail
             ? detail.name
-            : view === 'borders'
-              ? v != null && v < 0
-                ? t('Net export', 'Nettoexport')
-                : t('Net import', 'Nettoimport')
-              : view === 'offshore'
-                ? t('Offshore wind', 'Wind auf See')
-                : t('Wind power', 'Windleistung')}
+            : windForecast(row, view)
+              ? view === 'offshore'
+                ? t('Offshore forecast', 'Offshore-Prognose')
+                : t('Wind forecast', 'Windprognose')
+              : view === 'borders'
+                ? v != null && v < 0
+                  ? t('Net export', 'Nettoexport')
+                  : t('Net import', 'Nettoimport')
+                : view === 'offshore'
+                  ? t('Offshore wind', 'Wind auf See')
+                  : t('Wind power', 'Windleistung')}
         </span>
         <b>
           {detail
@@ -738,7 +784,12 @@ export function Method({
   const edition = useContext(Sites)[0].register!
   const freq = latestData.frequency
   const checked = snapshot.rows.filter(
-    (r) => r.c != null && r.m[0] != null && r.t <= row.t && r.t > row.t - 86400000,
+    (r) =>
+      r.c != null &&
+      r.m[0] != null &&
+      !r.ec?.includes('offshore') &&
+      r.t <= row.t &&
+      r.t > row.t - 86400000,
   )
   const delta = checked.map((r) => Math.abs(r.c! - r.m[0]!))
   return (
@@ -797,6 +848,31 @@ export function Method({
           )
         })}
       </div>
+      <div className="timings">
+        <h3>
+          {t('Sources at ', 'Quellen um ')}
+          {stamp(row.t, true, de)} {zone(row.t)}
+        </h3>
+        {(['offshore', 'onshore', 'solar', 'demand'] as const).map((key, i) => {
+          const label = [
+            t('Offshore wind', 'Wind auf See'),
+            t('Onshore wind', 'Wind an Land'),
+            'Solar',
+            t('Grid demand', 'Netzlast'),
+          ][i]
+          const source = reading(row, key).source
+          return (
+            <div key={key} className="row">
+              <span>{label}</span>
+              <b className={source === 'Forecast' ? 'predicted' : ''}>
+                {source === 'Forecast'
+                  ? t('SMARD forecast', 'SMARD-Prognose')
+                  : (source ?? t('Pending', 'Offen'))}
+              </b>
+            </div>
+          )
+        })}
+      </div>
       {freq && (
         <div className="freq-note">
           <b>{t('Grid frequency', 'Netzfrequenz')} · Freiburg</b>
@@ -846,8 +922,8 @@ export function Method({
       <h3>{t('Forecasts and prices', 'Prognosen und Preise')}</h3>
       <p>
         {t(
-          'SMARD forecasts stay separate from reported output. A solar value marked fcst is a forecast and does not enter the total. Forecast gaps are actual minus forecast. The day-ahead price covers Germany and Luxembourg, in euros per MWh. The capture price weights it by German offshore generation. It excludes contracts, subsidies and costs.',
-          'SMARD-Prognosen bleiben getrennt von der Erzeugung. Solarwerte mit Pro. sind Prognosen und zählen nicht zur Summe. Die Abweichung ist Ist minus Prognose. Der Day-Ahead-Preis gilt für Deutschland und Luxemburg in Euro je MWh. Der Marktwert gewichtet diesen Preis mit der deutschen Offshore-Erzeugung, ohne Verträge, Förderung oder Kosten.',
+          'For each interval, SMARD readings take priority over Energy-Charts. If both are missing, fcst and dashed amber lines indicate a SMARD forecast. Wind is labelled as a forecast if either component is forecast. Only reported values count towards generation totals, demand shares and capture prices. The day-ahead price covers Germany and Luxembourg.',
+          'Je Viertelstunde haben SMARD-Werte Vorrang vor Energy-Charts. Fehlen beide, zeigen Pro. und gelb gestrichelte Linien eine SMARD-Prognose. Schon ein prognostizierter Windanteil kennzeichnet die gesamte Windleistung als Prognose. Nur gemeldete Werte zählen für Erzeugungssumme, Lastanteil und Marktwert. Der Day-Ahead-Preis gilt für Deutschland und Luxemburg.',
         )}
       </p>
       <h3>{t('Wind register and weather', 'Windregister und Wetter')}</h3>
@@ -886,8 +962,8 @@ export function Method({
         </a>{' '}
         · CC BY 4.0.{' '}
         {t(
-          'Each arrow represents the net physical exchange with one country. Routes and endpoints are schematic. The map uses the latest common interval within three hours of national wind and load. Older border data are hidden.',
-          'Jeder Pfeil zeigt den physikalischen Saldo je Land. Die Routen sind schematisch. Die jüngste gemeinsame Viertelstunde darf höchstens drei Stunden hinter Wind und Last liegen. Ältere Grenzdaten werden ausgeblendet.',
+          'Arrows show reported net exchange for the selected interval only. The cross-border view opens at the latest available flow interval. Routes are schematic.',
+          'Pfeile zeigen nur den gemeldeten Saldo der gewählten Viertelstunde. Die Ansicht Grenzflüsse öffnet mit dem letzten verfügbaren Wert. Die Routen sind schematisch.',
         )}
       </p>
       <h3>{t('Offshore data check', 'Offshore-Datenprüfung')}</h3>

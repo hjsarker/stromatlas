@@ -24,14 +24,14 @@ import { AtlasMap } from './Map'
 import { Panel, Trace, Dialog, Finder, Method } from './Panels'
 import {
   gw,
-  wind,
-  net,
   quarter,
   stamp,
   zone,
   useSnapshot,
-  latest,
-  field,
+  displayEnd,
+  displayField,
+  windForecast,
+  reading,
   mw,
   windowFor,
   type View,
@@ -68,7 +68,9 @@ function Timeline({
   setPlay: (b: boolean) => void
 }) {
   const row = rows[pos]
-  const steps = rows.map((r) => field(view, r))
+  const steps = rows.map((r) => displayField(view, r))
+  const predictions = rows.map((r) => windForecast(r, view))
+  const prefix = (i: number) => (predictions[i] ? t('Forecast ', 'Prognose ') : '')
   const price = view === 'market'
   const reading = (v: number | null) => (price ? mw(v, de, 2) + ' €/MWh' : gw(v, de) + ' GW')
   const [hover, mark] = useState<number | null>(null)
@@ -150,15 +152,18 @@ function Timeline({
       <div className="timeline">
         <div className="line-title">
           <span>{label} · 24 h</span>
-          <b>{reading(steps[pos])}</b>
+          <b className={predictions[pos] ? 'predicted' : ''}>
+            {prefix(pos)}
+            {reading(steps[pos])}
+          </b>
         </div>
         <div className="history">
-          <Trace values={steps} id="history" filled />
+          <Trace values={steps} predictions={predictions} id="history" filled />
           <div className="shade" style={{ left: (pos / 95) * 100 + '%' }} />
           <div className="needle" style={{ left: (pos / 95) * 100 + '%' }} />
           <input
             aria-label={t('Choose a quarter hour', 'Viertelstunde auswählen')}
-            aria-valuetext={when(row)}
+            aria-valuetext={prefix(pos) + when(row)}
             type="range"
             min="0"
             max="95"
@@ -177,7 +182,8 @@ function Timeline({
               className="hint"
               style={{ left: Math.max(14, Math.min(86, (hint / 95) * 100)) + '%' }}
             >
-              {stamp(rows[hint].t)} · {reading(steps[hint])}
+              {stamp(rows[hint].t)} · {prefix(hint)}
+              {reading(steps[hint])}
             </div>
           )}
         </div>
@@ -231,11 +237,12 @@ function App() {
   const [expanded, sheet] = useState(!!place || neighbour >= 0)
   const [playing, setPlay] = useState(false)
   const [paused, setPause] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [frozen, freeze] = useState<Snapshot | null>(null)
+  const [frozen, freeze] = useState<{ snap: Snapshot; anchor: number } | null>(null)
   const [cursor, at] = useState(95)
   const [copied, confirm] = useState(false)
-  const snap = frozen ?? data
-  const rows = useMemo(() => (snap ? windowFor(snap, offset) : []), [snap, offset])
+  const snap = frozen?.snap ?? data
+  const anchor = frozen?.anchor ?? (snap ? displayEnd(snap, view) : 0)
+  const rows = useMemo(() => (snap ? windowFor(snap, offset, anchor) : []), [snap, offset, anchor])
   const share = copyUrl(view, de, detail, border)
   const sharing = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -301,13 +308,17 @@ function App() {
     details(null)
     sheet(false)
   }
-  const age = Math.max(0, Math.floor((time - latest(data ?? snap).t - quarter) / 60000))
+  const age = Math.max(0, Math.floor((time - anchor - quarter) / 60000))
+  const predicted =
+    windForecast(row, view) ||
+    (view === 'grid' &&
+      (['solar', 'demand'] as const).some((key) => reading(row, key).source === 'Forecast'))
   const calendar = () => open('history')
   const choose = (day: number, i = 95) => {
     open(null)
     setPlay(false)
     setOffset(day)
-    freeze(day === 0 && i === 95 ? null : snap)
+    freeze(day === 0 && i === 95 ? null : { snap, anchor })
     at(i)
   }
   const freq = data?.frequency
@@ -367,12 +378,18 @@ function App() {
               </button>
             )}
             <button
-              className={'age ' + (stale ? 'old' : '')}
-              title={caption + ' · ' + current}
+              className={'age ' + (stale || predicted ? 'old' : '')}
+              title={
+                (predicted ? t('Includes forecasts', 'Mit Prognosen') : caption) + ' · ' + current
+              }
               onClick={help}
             >
               <i />
-              {stale ? caption : t(current + ' ago', 'vor ' + current)}
+              {stale
+                ? caption
+                : predicted
+                  ? t('Forecast', 'Prognose')
+                  : t(current + ' ago', 'vor ' + current)}
             </button>
             <button
               className="icon"
@@ -452,7 +469,7 @@ function App() {
           {...{ rows, de, t, pos, playing, setPlay, view, offset, calendar }}
           reset={() => choose(0)}
           change={(i) => {
-            freeze(i === 95 && offset === 0 ? null : snap)
+            freeze(i === 95 && offset === 0 ? null : { snap, anchor })
             at(i)
           }}
         />
@@ -473,7 +490,7 @@ function App() {
             }
           >
             {dialog === 'history' ? (
-              <History {...{ t, de, offset, choose }} snapshot={snap} />
+              <History {...{ t, de, offset, choose, anchor }} snapshot={snap} />
             ) : dialog === 'sources' ? (
               <Method
                 {...{ row, rows, de, t, retry, status }}

@@ -131,20 +131,58 @@ export function frequencyAt(feed, now) {
   }
 }
 
+const metrics = ['offshore', 'onshore', 'solar', 'demand']
+
+function publicPower(feed) {
+  const points = new Map()
+  if (
+    feed?.endpoint !== 'public_power' ||
+    feed.unit !== 'MW' ||
+    feed.country !== 'de' ||
+    feed.interval_minutes !== 15 ||
+    !Array.isArray(feed.data)
+  )
+    return points
+  for (const p of feed.data) {
+    const t = Date.parse(p?.timestamp)
+    if (!Number.isSafeInteger(t) || t % STEP) continue
+    const v = p?.values ?? {}
+    const numbers = [v.wind_offshore, v.wind_onshore, v.solar, v.load]
+    points.set(
+      t,
+      numbers.map((n, i) =>
+        fresh(n, i === 0 ? 30000 : 150000) && (i === 3 ? n > 0 : n >= 0) ? n : null,
+      ),
+    )
+  }
+  return points
+}
+
 export function assemble(fields, cbpf, check, now, options = {}) {
   const flow = exchanges(cbpf)
-  const comparison = new Map()
-  if (check?.unit === 'MW' && check.country === 'de' && check.interval_minutes === 15)
-    for (const p of check.data ?? [])
-      if (fresh(p.values?.wind_offshore, 30000))
-        comparison.set(Date.parse(p.timestamp), p.values.wind_offshore)
+  const secondary = publicPower(check)
   const end = Math.floor(now / STEP) * STEP
   const rows = []
   for (let t = end - STEP * 720; t < end; t += STEP) {
     const values = fields.map((f) => f?.get(t) ?? null)
+    const alt = secondary.get(t)
+    const ec = []
+    if (values[11] === 0) values[11] = null
+    for (const [i, index] of [0, 1, 2, 11].entries()) {
+      if (values[index] == null && alt?.[i] != null) {
+        values[index] = alt[i]
+        ec.push(metrics[i])
+      }
+    }
     const mix = values.slice(0, 11)
     const parts = values.slice(12)
-    if (values.every((v) => v == null) && !flow.has(t) && !options.price?.has(t)) continue
+    if (
+      values.every((v) => v == null) &&
+      !flow.has(t) &&
+      !options.price?.has(t) &&
+      !metrics.some((key) => options[key]?.has(t))
+    )
+      continue
     const regional =
       parts.every((n) => n != null) &&
       values[0] != null &&
@@ -155,7 +193,9 @@ export function assemble(fields, cbpf, check, now, options = {}) {
       l: values[11],
       r: regional ? parts : null,
       b: flow.get(t) ?? null,
-      c: comparison.get(t) ?? null,
+      c: alt?.[0] ?? null,
+      ...(ec.length ? { ec } : {}),
+      demand: options.demand?.get(t) || null,
       price: options.price?.get(t) ?? null,
       offshore: options.offshore?.get(t) ?? null,
       solar: options.solar?.get(t) ?? null,
@@ -173,13 +213,21 @@ async function seriesFor([id, area], start, now, read, report) {
   const weeks = [
     ...new Set(index.timestamps.filter((x) => Number.isSafeInteger(x) && x <= now)),
   ].sort((a, b) => a - b)
-  const blocks = weeks.slice(Math.max(0, weeks.findLastIndex((x) => x <= start)))
+  const blocks = weeks.slice(
+    Math.max(
+      0,
+      weeks.findLastIndex((x) => x <= start),
+    ),
+  )
   if (!blocks.length || blocks.length > 3) throw Error('invalid weekly index')
   const prefix = base + id + '_' + area + '_quarterhour_'
   const data = await Promise.all(
     blocks.map(async (stamp) => {
       try {
-        const block = await read(prefix + stamp + '.json', stamp === weeks.at(-1) ? 240000 : 3600000)
+        const block = await read(
+          prefix + stamp + '.json',
+          stamp === weeks.at(-1) ? 240000 : 3600000,
+        )
         if (!Array.isArray(block?.series)) throw Error('missing series')
         return block
       } catch (error) {
@@ -214,7 +262,7 @@ export async function collect(now = Date.now(), read = request, report = () => {
   const borders = ec('cbpf'),
     check = ec('public_power')
   const fields = await Promise.all(
-    [...sources, [4169, 'DE-LU'], [3791, 'DE'], [125, 'DE'], [123, 'DE']].map(
+    [...sources, [4169, 'DE-LU'], [3791, 'DE'], [125, 'DE'], [123, 'DE'], [411, 'DE']].map(
       ([id, area]) =>
         seriesFor([id, area], start, now, read, report).catch((error) => {
           report(id, area, 'index: ' + error.message)
@@ -227,6 +275,7 @@ export async function collect(now = Date.now(), read = request, report = () => {
     offshore: fields[15],
     solar: fields[16],
     onshore: fields[17],
+    demand: fields[18],
     frequency: await frequency,
   })
 }
@@ -236,16 +285,25 @@ export function merge(prior, incoming) {
   for (const row of incoming.rows) {
     const before = old.get(row.t)
     if (before) {
-      const full = row.m.every((x) => x != null)
-      if (!full && before.m.every((x) => x != null)) {
-        row.m = before.m
-        row.r = before.r
+      // Never downgrade a previously reported SMARD value during a partial outage.
+      const ec = new Set(row.ec)
+      const retain = (key, value, priorValue) => {
+        if (priorValue == null || (value != null && (!ec.has(key) || before.ec?.includes(key))))
+          return value
+        if (before.ec?.includes(key)) ec.add(key)
+        else ec.delete(key)
+        return priorValue
       }
+      const offshore = row.m[0]
+      row.m = row.m.map((n, i) => (i < 3 ? retain(metrics[i], n, before.m[i]) : (n ?? before.m[i])))
+      row.l = retain('demand', row.l, before.l)
+      if (ec.size) row.ec = [...ec]
+      else delete row.ec
+      if (offshore !== row.m[0]) row.r = null
       if (row.m[0] === before.m[0]) row.r ??= before.r
       row.b ??= before.b
       row.c ??= before.c
-      row.l ??= before.l
-      for (const field of ['price', 'offshore', 'onshore', 'solar'])
+      for (const field of ['price', ...metrics])
         if (before[field] != null) row[field] ??= before[field]
     }
     old.set(row.t, row)
@@ -267,7 +325,14 @@ export default async function handler(req, res) {
       pending ??= collect()
         .then((newData) => {
           const combined = merge(last, newData)
-          if (!combined.rows.some((r) => r.m[0] != null && r.m[1] != null && r.l > 0))
+          if (
+            !combined.rows.some(
+              (r) =>
+                (r.m[0] ?? r.offshore) != null &&
+                (r.m[1] ?? r.onshore) != null &&
+                (r.l ?? r.demand) > 0,
+            )
+          )
             throw Error('Missing wind or demand')
           last = combined
         })

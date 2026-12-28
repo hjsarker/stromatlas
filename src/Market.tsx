@@ -26,7 +26,7 @@ function label(n: number | null | undefined, de: boolean, precision = 2) {
 function fmt(t: number, de: boolean) {
   return stamp(t, true, de) + ' ' + zone(t)
 }
-export function History({ snapshot, offset, de, t, choose }: Base) {
+export function History({ snapshot, offset, de, t, choose, anchor }: Base & { anchor: number }) {
   return (
     <div className="windows">
       <p>
@@ -36,10 +36,15 @@ export function History({ snapshot, offset, de, t, choose }: Base) {
         )}
       </p>
       {Array.from({ length: 7 }, (_, i) => {
-        const range = windowFor(snapshot, i),
+        const range = windowFor(snapshot, i, anchor),
           count = range.filter(readable).length
         return (
-          <button key={i} disabled={!count} aria-pressed={i === offset} onClick={() => choose(i)}>
+          <button
+            key={i}
+            disabled={!range.some((r) => readable(r) || r.offshore != null || r.b)}
+            aria-pressed={i === offset}
+            onClick={() => choose(i)}
+          >
             <CalendarDays size={17} />
             <div>
               <b>
@@ -60,8 +65,8 @@ export function History({ snapshot, offset, de, t, choose }: Base) {
       })}
       <p>
         {t(
-          'Coverage counts intervals with both wind and demand. Other series can have gaps.',
-          'Die Abdeckung zählt Intervalle mit Wind und Netzlast. Andere Reihen können Lücken enthalten.',
+          'Coverage counts only reported wind and demand. Forecasts are excluded.',
+          'Die Abdeckung zählt nur gemeldete Windleistung und Netzlast ohne Prognosen.',
         )}
       </p>
     </div>
@@ -86,6 +91,8 @@ function download(rows: Row[]) {
     'offshore_forecast_mw',
     'onshore_forecast_mw',
     'solar_forecast_mw',
+    'grid_load_forecast_mw',
+    'energy_charts_reported_fields',
     'de_lu_day_ahead_eur_per_mwh',
     ...['AT', 'BE', 'CZ', 'DK', 'FR', 'LU', 'NL', 'NO', 'PL', 'SE', 'CH'].map(
       (k) => 'net_import_' + k + '_mw',
@@ -102,6 +109,8 @@ function download(rows: Row[]) {
       r.offshore,
       r.onshore,
       r.solar,
+      r.demand,
+      r.ec?.join('|'),
       r.price,
       ...(r.b ?? Array(11).fill(null)),
       'Bundesnetzagentur SMARD.de and Fraunhofer ISE Energy-Charts.info | CC BY 4.0 | https://hillol.de/stromatlas/',

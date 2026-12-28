@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+export type Metric = 'offshore' | 'onshore' | 'solar' | 'demand'
 export type Row = {
   t: number
   m: (number | null)[]
@@ -10,6 +11,8 @@ export type Row = {
   offshore?: number | null
   onshore?: number | null
   solar?: number | null
+  demand?: number | null
+  ec?: Metric[]
 }
 export type Frequency = { at: number; hz: number; min: number; max: number; samples: number }
 export type Snapshot = { version: 1; generated: number; rows: Row[]; frequency?: Frequency | null }
@@ -21,6 +24,31 @@ export const total = (a: (number | null)[]) =>
   a.every((x) => x != null) ? a.reduce<number>((s, n) => s + (n ?? 0), 0) : null
 export const net = (d: Row) => (d.b ? total(d.b) : null)
 export const readable = (d: Row) => wind(d) != null && d.l != null && d.l > 0
+const indices = { offshore: 0, onshore: 1, solar: 2 }
+export function reading(row: Row, key: Metric) {
+  const actual = key === 'demand' ? row.l : row.m[indices[key]]
+  const source =
+    actual != null
+      ? row.ec?.includes(key)
+        ? 'Energy-Charts'
+        : 'SMARD'
+      : row[key] != null
+        ? 'Forecast'
+        : null
+  return { value: actual ?? row[key] ?? null, source }
+}
+export const displayedWind = (r: Row) =>
+  total([reading(r, 'offshore').value, reading(r, 'onshore').value])
+export const windForecast = (r: Row, view: View) =>
+  view === 'offshore'
+    ? reading(r, 'offshore').source === 'Forecast'
+    : view === 'grid' && wind(r) == null && displayedWind(r) != null
+export const displayField = (view: View, r: Row) =>
+  view === 'grid'
+    ? displayedWind(r)
+    : view === 'offshore'
+      ? reading(r, 'offshore').value
+      : field(view, r)
 export const stamp = (time: number, long = false, de = false) =>
   new Intl.DateTimeFormat(de ? 'de-DE' : 'en-GB', {
     timeZone: 'Europe/Berlin',
@@ -57,14 +85,23 @@ const valid = (r: Row) =>
   (r.l === null || (number(r.l) && r.l > 0)) &&
   (r.r === null || (Array.isArray(r.r) && r.r.length === 2 && r.r.every(number))) &&
   (r.c === null || number(r.c)) &&
+  (r.ec == null ||
+    (Array.isArray(r.ec) &&
+      r.ec.every((k) => ['offshore', 'onshore', 'solar', 'demand'].includes(k)))) &&
+  (r.demand == null || (number(r.demand) && r.demand > 0)) &&
   (r.price == null || (number(r.price) && Math.abs(r.price) <= 20000)) &&
   [r.offshore, r.solar, r.onshore].every((n) => n == null || (number(n) && n >= 0))
-export function parse(s: Snapshot): Snapshot | null {
+const displayable = (r: Row) => displayedWind(r) != null && reading(r, 'demand').value != null
+export function parse(s: Snapshot, allowForecast = false): Snapshot | null {
   if (s?.version !== 1 || !Number.isFinite(s.generated) || !Array.isArray(s.rows)) return null
   const rows = s.rows
     .filter((x) => valid(x) && x.t + quarter <= s.generated && x.t > s.generated - 9 * 86400000)
     .sort((a, b) => a.t - b.t)
-  if (!rows.some(readable) || new Set(rows.map((r) => r.t)).size !== rows.length) return null
+  if (
+    !rows.some(allowForecast ? displayable : readable) ||
+    new Set(rows.map((r) => r.t)).size !== rows.length
+  )
+    return null
   const f = s.frequency
   const frequency =
     f &&
@@ -85,8 +122,21 @@ export function latest(s: Snapshot) {
   // A small lag keeps the map synchronized. A long border outage must not freeze generation.
   return national.findLast((r) => r.b && r.t >= end.t - 12 * quarter) ?? end
 }
-export function windowFor(s: Snapshot, offset = 0) {
-  const end = latest(s).t - offset * 96 * quarter
+// The display can advance through a publication delay. Backup validation stays on latest().
+export function displayEnd(s: Snapshot, view: View) {
+  const newest = s.rows.findLast(displayable)!
+  if (view === 'borders') return s.rows.findLast((r) => r.b)?.t ?? newest.t
+  // Give reported wind an hour to arrive before showing a forecast in Latest.
+  const observed = s.rows.findLast((r) => wind(r) != null && reading(r, 'demand').value != null)
+  if (observed && newest.t - observed.t <= 4 * quarter) {
+    // Older packaged replays predate the separate demand forecast.
+    if (!('demand' in observed) && !observed.ec?.length) return latest(s).t
+    return observed.t
+  }
+  return newest.t
+}
+export function windowFor(s: Snapshot, offset = 0, anchor = latest(s).t) {
+  const end = anchor - offset * 96 * quarter
   const rows = new Map(s.rows.map((r) => [r.t, r]))
   return Array.from({ length: 96 }, (_, i): Row => {
     const t = end - (95 - i) * quarter
@@ -128,9 +178,20 @@ export function marketStats(rows: Row[]) {
 export const api = 'https://stromatlas-hjsarker.vercel.app/api/grid'
 const backup = 'https://raw.githubusercontent.com/hjsarker/stromatlas/snapshots/grid.json'
 const cache = 'stromatlas:v2'
+export function preferSnapshot(old: Snapshot | null, incoming: Snapshot) {
+  if (!old) return incoming
+  const a = old.rows.findLast(displayable)!.t
+  const b = incoming.rows.findLast(displayable)!.t
+  if (b !== a) return b > a ? incoming : old
+  if (incoming.generated !== old.generated)
+    return incoming.generated > old.generated ? incoming : old
+  return (incoming.rows.findLast(readable)?.t ?? 0) >= (old.rows.findLast(readable)?.t ?? 0)
+    ? incoming
+    : old
+}
 function cached() {
   try {
-    return parse(JSON.parse(localStorage.getItem(cache) ?? 'null'))
+    return parse(JSON.parse(localStorage.getItem(cache) ?? 'null'), true)
   } catch {
     return null
   }
@@ -146,19 +207,13 @@ export function useSnapshot() {
     const get = async (url: string) => {
       const r = await fetch(url, { signal: AbortSignal.timeout(24000), credentials: 'omit' })
       if (!r.ok) throw Error('Feed unavailable')
-      const d = parse(await r.json())
+      const d = parse(await r.json(), url === api)
       if (!d) throw Error('Invalid snapshot')
       return d
     }
     const show = (incoming: Snapshot) => {
       if (!active) return
-      setData((old) =>
-        old &&
-        (latest(old).t > latest(incoming).t ||
-          (latest(old).t === latest(incoming).t && old.generated > incoming.generated))
-          ? old
-          : incoming,
-      )
+      setData((old) => preferSnapshot(old, incoming))
     }
     const update = async () => {
       if (running || !active || document.hidden) return
@@ -169,9 +224,9 @@ export function useSnapshot() {
         let recovery = false
         try {
           d = await get(api)
-          if (Date.now() - latest(d).t > 8 * 3600000) {
+          if (Date.now() - displayEnd(d, 'grid') > 8 * 3600000) {
             const spare = await get(backup).catch(() => null)
-            if (spare && latest(spare).t > latest(d).t) {
+            if (spare && preferSnapshot(d, spare) === spare) {
               d = spare
               recovery = true
             }
@@ -183,11 +238,7 @@ export function useSnapshot() {
         if (!active) return
         show(d)
         const old = cached()
-        if (
-          !old ||
-          latest(d).t > latest(old).t ||
-          (latest(d).t === latest(old).t && d.generated >= old.generated)
-        )
+        if (preferSnapshot(old, d) === d)
           try {
             localStorage.setItem(cache, JSON.stringify(d))
           } catch {}
