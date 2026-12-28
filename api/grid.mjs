@@ -1,3 +1,5 @@
+import { screenBorders } from '../src/borders.mjs'
+
 // All dates represent interval starts. Keep distinct series independently nullable.
 export const sources = [
   [1225, 'DE'],
@@ -202,7 +204,12 @@ export function assemble(fields, cbpf, check, now, options = {}) {
       onshore: options.onshore?.get(t) ?? null,
     })
   }
-  return { version: 1, generated: now, rows, frequency: options.frequency ?? null }
+  return {
+    version: 1,
+    generated: now,
+    rows: screenBorders(rows),
+    frequency: options.frequency ?? null,
+  }
 }
 
 // SMARD publishes weekly blocks independently, including at the Monday rollover.
@@ -301,7 +308,10 @@ export function merge(prior, incoming) {
       else delete row.ec
       if (offshore !== row.m[0]) row.r = null
       if (row.m[0] === before.m[0]) row.r ??= before.r
-      row.b ??= before.b
+      if (!row.b && !row.borderPending) {
+        row.b = before.b
+        if (before.borderPending) row.borderPending = true
+      }
       row.c ??= before.c
       for (const field of ['price', ...metrics])
         if (before[field] != null) row[field] ??= before[field]
@@ -310,9 +320,11 @@ export function merge(prior, incoming) {
   }
   return {
     ...incoming,
-    rows: [...old.values()]
-      .filter((r) => r.t >= incoming.generated - 181 * 3600000)
-      .sort((a, b) => a.t - b.t),
+    rows: screenBorders(
+      [...old.values()]
+        .filter((r) => r.t >= incoming.generated - 181 * 3600000)
+        .sort((a, b) => a.t - b.t),
+    ),
   }
 }
 

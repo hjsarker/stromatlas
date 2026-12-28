@@ -309,6 +309,10 @@ function App() {
     sheet(false)
   }
   const age = Math.max(0, Math.floor((time - anchor - quarter) / 60000))
+  const borderDelayed =
+    view === 'borders' &&
+    !frozen &&
+    !!snap.rows.findLast((r) => r.b || r.borderPending)?.borderPending
   const predicted =
     windForecast(row, view) ||
     (view === 'grid' &&
@@ -378,18 +382,26 @@ function App() {
               </button>
             )}
             <button
-              className={'age ' + (stale || predicted ? 'old' : '')}
+              className={'age ' + (stale || predicted || borderDelayed ? 'old' : '')}
               title={
-                (predicted ? t('Includes forecasts', 'Mit Prognosen') : caption) + ' · ' + current
+                (borderDelayed
+                  ? t('Border readings pending', 'Grenzdaten ausstehend')
+                  : predicted
+                    ? t('Includes forecasts', 'Mit Prognosen')
+                    : caption) +
+                ' · ' +
+                current
               }
               onClick={help}
             >
               <i />
               {stale
                 ? caption
-                : predicted
-                  ? t('Forecast', 'Prognose')
-                  : t(current + ' ago', 'vor ' + current)}
+                : borderDelayed
+                  ? t('Delayed', 'Verzögert')
+                  : predicted
+                    ? t('Forecast', 'Prognose')
+                    : t(current + ' ago', 'vor ' + current)}
             </button>
             <button
               className="icon"
@@ -453,6 +465,7 @@ function App() {
                   detail,
                   close,
                   border,
+                  borderDelayed,
                   select,
                   pick,
                   go,

@@ -147,6 +147,32 @@ try {
     assert.equal(await title.textContent(), 'Total wind power')
     assert.equal(await page.locator('.forecast-bar').count(), 0)
     assert.equal(await page.locator('.ratio').count(), 1)
+    const clock = page.locator('.clock strong')
+    const latestTime = await clock.textContent()
+    const before = [-810, -994, -2206, 447, 1314, -314, -403, -1170, -2175, 227, -1875]
+    d.generated++
+    d.rows = [
+      { ...d.rows[0], t: t - 900000, b: before },
+      { ...d.rows[0], b: [-538, -997, -2194, 0, 787, -327, -309, -1171, 0, 0, -364] },
+    ]
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.locator('nav').getByText('Cross-border').click()
+    await page.locator('.age', { hasText: 'Delayed' }).waitFor({ timeout: 8000 })
+    assert.notEqual(await clock.textContent(), latestTime)
+    assert.equal(await page.locator('.exchange').count(), 11)
+    assert.match(await page.locator('.borderlist button').nth(3).textContent(), /447/)
+    assert.match(await page.locator('aside .note').first().textContent(), /dropped to zero/)
+    d.generated++
+    d.rows[1].b = before.with(3, 301)
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page
+      .locator('.borderlist button')
+      .nth(3)
+      .filter({ hasText: '301' })
+      .waitFor({ state: 'attached', timeout: 8000 })
+    assert.equal(await clock.textContent(), latestTime)
+    assert.doesNotMatch(await page.locator('.age').textContent(), /Delayed/)
+    console.log(width, 'border delay and correction OK')
     await page.close()
     console.log(width, 'forecast and automatic recovery OK')
   }

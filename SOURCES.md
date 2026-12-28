@@ -6,6 +6,8 @@
 
 **Fraunhofer ISE | Energy-Charts.info** ([API](https://api.energy-charts.info/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The v2 physical flow endpoint supplies GW for neighbouring systems. Positive means a net import to Germany. Negative means an export. Each country is shown as one route regardless of cable count. We require all eleven reported values and a sum agreeing within 12 MW to allow for rounding. The public power endpoint supplies German 15-minute onshore and offshore wind, solar and load values in MW when SMARD has gaps. Grid load definitions can differ between publishers. The offshore comparison excludes intervals filled from Energy-Charts. Agreement checks the two publishing paths. They may share the same underlying sources.
 
+If at least three flows fall from a magnitude of 100 MW or more to exactly zero in one quarter, we flag a possible reporting gap. This heuristic can also flag a genuine simultaneous stop. Consecutive suspect quarters use the last accepted quarter for comparison. Missing intervals reset the comparison. Replay and CSV leave flagged flows blank. New readings and corrections are checked on each refresh.
+
 The frequency endpoint supplies observations from DE-Freiburg. The latest valid measurement has its own timestamp. The range covers the available samples in the preceding 15 minutes. A sample older than 20 minutes is hidden from the header. Frequency is independent of the selected quarter hour.
 
 ### Offshore market value
@@ -22,6 +24,7 @@ The [public endpoint](https://stromatlas-hjsarker.vercel.app/api/grid) returns v
 | l | German public grid load |
 | r | Offshore TenneT, offshore 50Hertz. Hidden if missing or differing from the national sum by at least 0.2 MW |
 | b | Austria, Belgium, Czechia, Denmark, France, Luxembourg, Netherlands, Norway, Poland, Sweden, Switzerland |
+| borderPending | Optional flag for a suspected simultaneous dropout. The exchange array is null for that quarter. |
 | c | Energy-Charts offshore reading for comparison |
 | price | DE-LU day-ahead price in €/MWh |
 | ec | Names of reported fields supplied by Energy-Charts when missing from SMARD |

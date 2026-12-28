@@ -387,3 +387,86 @@ test('advance after reporting delay, keep border time separate, replace forecast
   assert.equal(windForecast(b.rows[1], 'grid'), false)
   assert.equal(displayEnd(b, 'grid'), t)
 })
+
+const previousFlows = [-810, -994, -2206, 447, 1314, -314, -403, -1170, -2175, 227, -1875]
+const zeroFlows = [-538, -997, -2194, 0, 787, -327, -309, -1171, 0, 0, -364]
+
+test('28 December: flag DK, PL and SE despite a matching total and preserve national data', () => {
+  const start = Date.parse('2026-12-28T12:30:00+01:00')
+  const data = [previousFlows, zeroFlows].map((flows, i) => ({
+    timestamp: new Date(start + i * step).toISOString(),
+    values: {
+      ...Object.fromEntries(neighbours.map((key, j) => [key, flows[j] / 1000])),
+      sum: i ? -5.111 : total(flows) / 1000,
+    },
+  }))
+  const cbpf = { ...foreign, data }
+  assert.deepEqual(exchanges(cbpf).get(start + step), zeroFlows)
+  const fields = Array.from(
+    { length: 14 },
+    (_, i) => new Map([start, start + step].map((t) => [t, i === 11 ? 35000 : 2000])),
+  )
+  const d = parse(assemble(fields, cbpf, null, start + 2 * step))
+  assert.equal(displayEnd(d, 'grid'), start + step)
+  assert.equal(displayEnd(d, 'borders'), start)
+  assert.deepEqual(d.rows[0].b, previousFlows)
+  assert.equal(d.rows[1].b, null)
+  assert.equal(d.rows[1].borderPending, true)
+  assert.equal(wind(d.rows[1]), 4000)
+  assert.equal(d.rows[1].l, 35000)
+})
+
+test('screen cached rows, keep repeated drops pending and accept corrections on refresh', () => {
+  const snapshot = (...flows) => ({
+    version: 1,
+    generated: ts + 4 * step,
+    rows: flows.map((b, i) => ({ ...row(ts + i * step), b })),
+  })
+  const raw = snapshot(previousFlows, zeroFlows, zeroFlows)
+  const pending = parse(raw)
+  assert.equal(displayEnd(pending, 'borders'), ts)
+  assert.deepEqual(
+    pending.rows.map((r) => r.b),
+    [previousFlows, null, null],
+  )
+  assert.deepEqual(
+    merge(raw, pending).rows.map((r) => r.b),
+    [previousFlows, null, null],
+  )
+  const outage = merge(pending, snapshot(null, null, null))
+  assert.equal(outage.rows[2].borderPending, true)
+  const corrected = merge(outage, snapshot(previousFlows, previousFlows, previousFlows))
+  assert.equal(displayEnd(corrected, 'borders'), ts + 2 * step)
+  assert.equal(corrected.rows[2].borderPending, undefined)
+  const resumed = parse(snapshot(previousFlows, zeroFlows, previousFlows))
+  assert.equal(resumed.rows[1].b, null)
+  assert.equal(displayEnd(resumed, 'borders'), ts + 2 * step)
+})
+
+test('keep single and double zeros, small flows, existing zeros and readings after a gap', () => {
+  for (const prior of [
+    zeroFlows,
+    null,
+    ...[0, 1, 99].map((n) => previousFlows.with(9, n)),
+    previousFlows.with(3, 0).with(8, 0),
+  ]) {
+    const d = parse({
+      version: 1,
+      generated: ts + 2 * step,
+      rows: [
+        { ...row(ts), b: prior },
+        { ...row(ts + step), b: zeroFlows },
+      ],
+    })
+    assert.deepEqual(d.rows[1].b, zeroFlows)
+  }
+  const gap = parse({
+    version: 1,
+    generated: ts + 3 * step,
+    rows: [
+      { ...row(ts), b: previousFlows },
+      { ...row(ts + 2 * step), b: zeroFlows },
+    ],
+  })
+  assert.deepEqual(gap.rows[1].b, zeroFlows)
+})

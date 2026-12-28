@@ -53,6 +53,7 @@ type PanelProps = Common & {
   detail: Site | null
   close: () => void
   border: number | null
+  borderDelayed: boolean
   select: (i: number) => void
   pick: (s: Site) => void
   help: () => void
@@ -408,7 +409,7 @@ function SiteButton({ site, pick, de }: { site: Site; pick: (s: Site) => void; d
     </button>
   )
 }
-function Borders({ row, rows, t, de, border, select }: PanelProps) {
+function Borders({ row, rows, t, de, border, borderDelayed, select }: PanelProps) {
   const values = row.b
   const n = net(row)
   return (
@@ -440,10 +441,24 @@ function Borders({ row, rows, t, de, border, select }: PanelProps) {
         </div>
       </div>
       <p className="note">
-        {t(
-          'Measured net flows across each border. Select a country to see its last 24 hours.',
-          'Gemessener Saldo je Grenze. Land für die letzten 24 Stunden wählen.',
-        )}
+        {row.borderPending
+          ? t(
+              'Border readings pending for this interval.',
+              'Für diese Viertelstunde fehlen verlässliche Grenzdaten.',
+            )
+          : borderDelayed && values
+            ? t(
+                'Several flows dropped to zero at once. Showing readings from ',
+                'Mehrere Grenzflüsse fielen gleichzeitig auf null. Daten vom ',
+              ) +
+              stamp(row.t, true, de) +
+              ' ' +
+              zone(row.t) +
+              '.'
+            : t(
+                'Measured net flows across each border. Select a country to see its last 24 hours.',
+                'Gemessener Saldo je Grenze. Land für die letzten 24 Stunden wählen.',
+              )}
       </p>
       <div className="borderlist">
         {code.map((cc, i) => {
@@ -962,8 +977,8 @@ export function Method({
         </a>{' '}
         · CC BY 4.0.{' '}
         {t(
-          'Arrows show reported net exchange for the selected interval only. The cross-border view opens at the latest available flow interval. Routes are schematic.',
-          'Pfeile zeigen nur den gemeldeten Saldo der gewählten Viertelstunde. Die Ansicht Grenzflüsse öffnet mit dem letzten verfügbaren Wert. Die Routen sind schematisch.',
+          'Arrows show reported net flows for the selected interval. Routes are schematic. If three or more flows drop from at least 100 MW to zero together, we flag a possible reporting gap and show the last available quarter in Cross-border.',
+          'Die Pfeile zeigen gemeldete Salden der gewählten Viertelstunde. Die Routen sind schematisch. Fallen mindestens drei Flüsse gleichzeitig von jeweils mindestens 100 MW auf null, zeigen wir wegen einer möglichen Datenlücke die letzte verfügbare Viertelstunde unter Grenzflüsse.',
         )}
       </p>
       <h3>{t('Offshore data check', 'Offshore-Datenprüfung')}</h3>

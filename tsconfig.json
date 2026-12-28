@@ -5,6 +5,7 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "moduleResolution": "bundler",
     "strict": true,
+    "allowJs": true,
     "jsx": "react-jsx",
     "skipLibCheck": true,
     "noEmit": true,

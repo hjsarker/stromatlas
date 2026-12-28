@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { screenBorders } from './borders.mjs'
 export type Metric = 'offshore' | 'onshore' | 'solar' | 'demand'
 export type Row = {
   t: number
@@ -6,6 +7,7 @@ export type Row = {
   l: number | null
   r: [number, number] | null
   b: number[] | null
+  borderPending?: true
   c: number | null
   price?: number | null
   offshore?: number | null
@@ -82,6 +84,7 @@ const valid = (r: Row) =>
   r.m.length === 11 &&
   r.m.every((n) => n === null || (number(n) && n >= 0)) &&
   (r.b === null || (Array.isArray(r.b) && r.b.length === 11 && r.b.every(number))) &&
+  (r.borderPending == null || (r.borderPending === true && r.b === null)) &&
   (r.l === null || (number(r.l) && r.l > 0)) &&
   (r.r === null || (Array.isArray(r.r) && r.r.length === 2 && r.r.every(number))) &&
   (r.c === null || number(r.c)) &&
@@ -114,7 +117,8 @@ export function parse(s: Snapshot, allowForecast = false): Snapshot | null {
     f.samples > 0
       ? f
       : null
-  return { ...s, rows, frequency }
+  // Apply the same check to older browser caches and offline snapshots.
+  return { ...s, rows: screenBorders(rows), frequency }
 }
 export function latest(s: Snapshot) {
   const national = s.rows.filter(readable)
