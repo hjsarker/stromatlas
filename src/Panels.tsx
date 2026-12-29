@@ -977,8 +977,8 @@ export function Method({
         </a>{' '}
         · CC BY 4.0.{' '}
         {t(
-          'Arrows show reported net flows for the selected interval. Routes are schematic. If three or more flows drop from at least 100 MW to zero together, we flag a possible reporting gap and show the last available quarter in Cross-border.',
-          'Die Pfeile zeigen gemeldete Salden der gewählten Viertelstunde. Die Routen sind schematisch. Fallen mindestens drei Flüsse gleichzeitig von jeweils mindestens 100 MW auf null, zeigen wir wegen einer möglichen Datenlücke die letzte verfügbare Viertelstunde unter Grenzflüsse.',
+          'Arrows show reported net flows on schematic routes. When readings are delayed, the map dates the last available border flows and offshore model separately. Replay uses only the selected quarter. If three or more flows drop from at least 100 MW to zero together, we flag a possible reporting gap.',
+          'Pfeile zeigen gemeldete Salden auf schematischen Routen. Bei Verzögerungen zeigt die Karte den letzten verfügbaren Stand für Grenzflüsse und Offshore-Modell mit eigener Uhrzeit. Im Rückblick gilt nur die gewählte Viertelstunde. Fallen mindestens drei Flüsse gleichzeitig von jeweils mindestens 100 MW auf null, weisen wir auf eine mögliche Datenlücke hin.',
         )}
       </p>
       <h3>{t('Offshore data check', 'Offshore-Datenprüfung')}</h3>

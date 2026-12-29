@@ -28,6 +28,7 @@ import {
   stamp,
   zone,
   useSnapshot,
+  mapReadings,
   displayEnd,
   displayField,
   windForecast,
@@ -221,7 +222,7 @@ const copyUrl = (view: View, de: boolean, plant: Site | null, border: number | n
   return link.href
 }
 function App() {
-  const { data, status, retry, time } = useSnapshot()
+  const { data, history: savedMap, status, retry, time } = useSnapshot()
   const fleet = useRegister()
   const [offset, setOffset] = useState(0)
   const [de, setLang] = useState(initial.get('lang') === 'de')
@@ -240,7 +241,14 @@ function App() {
   const [frozen, freeze] = useState<{ snap: Snapshot; anchor: number } | null>(null)
   const [cursor, at] = useState(95)
   const [copied, confirm] = useState(false)
-  const snap = frozen?.snap ?? data
+  const maps = useMemo(
+    () => ({
+      borders: data?.rows.some((r) => r.b || r.borderPending) ? data : savedMap.borders,
+      regional: data?.rows.findLast((r) => r.r) ?? savedMap.regional,
+    }),
+    [data, savedMap],
+  )
+  const snap = frozen?.snap ?? (view === 'borders' ? (maps.borders ?? data) : data)
   const anchor = frozen?.anchor ?? (snap ? displayEnd(snap, view) : 0)
   const rows = useMemo(() => (snap ? windowFor(snap, offset, anchor) : []), [snap, offset, anchor])
   const share = copyUrl(view, de, detail, border)
@@ -285,6 +293,8 @@ function App() {
     )
   const pos = cursor,
     row = rows[pos]
+  const replay = !!frozen || playing || pos !== 95 || offset !== 0
+  const { borders, regional } = mapReadings(row, maps, replay)
   function go(next: View) {
     setView(next)
     details(null)
@@ -437,7 +447,8 @@ function App() {
           ) : (
             <>
               <AtlasMap
-                {...{ row, view, t, de, pick, border, select }}
+                {...{ row, view, t, de, pick, border, select, borders, regional }}
+                savedBorders={!replay && view === 'borders' && snap !== data}
                 plant={detail}
                 search={() => open('search')}
                 animate={!paused}

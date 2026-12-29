@@ -4,7 +4,7 @@
 
 ![StromAtlas, Germany’s electricity grid in motion](public/share.jpg)
 
-How much wind power was Germany producing when it exported electricity to Poland? Choose a quarter hour, compare wind and grid demand, and open the Polish border to see the exchange for that same interval. The map shows simultaneous conditions. It cannot identify which generator supplied an export.
+How much wind power was Germany producing when it exported electricity to Poland? Choose a quarter hour, compare wind and grid demand, and open the Polish border to see the exchange for that same interval. Replay shows simultaneous conditions. In Latest, delayed map layers show their own timestamps. It cannot identify which generator supplied an export.
 
 I built this as an independent project with public data. It uses no employer systems, credentials or operating records.
 
@@ -22,7 +22,7 @@ I built this as an independent project with public data. It uses no employer sys
 
 The Node function in [api/grid.mjs](api/grid.mjs) fetches public quarter-hourly observations with bounded retries, aligns the series in UTC, and validates units, gaps, regional totals and border signs. A short CDN cache shares responses across visitors. The browser refreshes every five minutes while visible, on reconnect and on returning to the tab. A late response cannot move the user back to an older interval. Replay freezes the chosen window until the user returns to Latest.
 
-The overview prefers reported wind for up to an hour behind the newest available quarter. For each wind component, solar and demand, SMARD has priority, followed by Fraunhofer Energy-Charts reports for the same interval. If neither source has a value, a labelled SMARD forecast can fill the display. Dashed amber lines indicate forecasts. The next refresh replaces forecasts when reports arrive. The border view opens at the latest usable exchange. If three or more borders drop from at least 100 MW in either direction to zero together, it flags a possible reporting delay and shows the previous readings at their original time. Replay preserves its selected interval across views.
+The overview prefers reported wind for up to an hour behind the newest available quarter. For each wind component, solar and demand, SMARD has priority, followed by Fraunhofer Energy-Charts reports for the same interval. If neither source has a value, a labelled SMARD forecast can fill the display. Dashed amber lines indicate forecasts. The next refresh replaces forecasts when reports arrive. If regional wind or exchange readings are missing, the map animates each layer from its last available report, with the original date and time in the legend. Saved reports are used only for the missing layers. The border view opens at the latest usable exchange. If three or more borders drop from at least 100 MW in either direction to zero together, it flags a possible reporting delay and shows the previous readings at their original time. Replay preserves its selected interval across views.
 
 Only reports count towards backup coverage, generation totals, ratios and offshore market values. The CSV keeps forecast columns separate and identifies reported values supplied by Energy-Charts. The source panel shows the publisher for each selected value.
 

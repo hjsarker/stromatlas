@@ -600,6 +600,35 @@ dialog {
   padding: 5px 8px;
   border-radius: 6px;
 }
+.map .key.dated {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  row-gap: 4px;
+  background: #081927f2;
+  border: 1px solid #294454;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.dated .model {
+  grid-column: 1 / -1;
+}
+.flow-time {
+  color: #ffcb89;
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 740px) {
+  .map .key.dated {
+    font-size: 9px;
+    padding: 4px 6px;
+    gap: 3px 7px;
+  }
+}
+@media (max-height: 550px) and (max-width: 740px) {
+  .map .key.dated {
+    bottom: 3px;
+  }
+}
 .model {
   display: flex;
   gap: 6px;

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Plus, Minus, Maximize2, Layers3, Search, Check, X, Pause, Play } from 'lucide-react'
-import { gw, mw, type Row, type View, type Lang } from './data'
+import { gw, mw, stamp, zone, type Row, type View, type Lang } from './data'
 import { places, Sites, links, code, countries, laender, type Point, type Site } from './sites'
 
 type Terrain = { de: Point[][]; land: Point[][]; rivers: Point[][] }
@@ -21,6 +21,9 @@ type Layers = {
 type Projection = (p: Point) => Point
 type Props = {
   row: Row
+  borders?: Row
+  regional?: Row
+  savedBorders: boolean
   view: View
   t: Lang
   de: boolean
@@ -88,7 +91,8 @@ function drawBase(
   level: number,
   terrain: Terrain,
   grid: Cable[],
-  row: Row,
+  regional: Row['r'],
+  borders: Row['b'],
   layers: Layers,
   view: View,
   de: boolean,
@@ -149,7 +153,7 @@ function drawBase(
         pts.every((v) => v[1] > h)
       )
         continue
-      const signal = layers.model && row.r ? north * row.r[0] + baltic * row.r[1] : 0
+      const signal = layers.model && regional ? north * regional[0] + baltic * regional[1] : 0
       const size = clamp(Math.abs(signal) / 340, 0, 1)
       path(ctx, pts)
       ctx.lineWidth = (kv > 300 ? 0.83 : 0.55) + size * 0.72 + Math.min(1, level / 9)
@@ -175,8 +179,8 @@ function drawBase(
       ctx.fill()
     }
   }
-  if (layers.flows && row.b && view !== 'offshore') {
-    row.b.forEach((value, i) => {
+  if (layers.flows && borders && view !== 'offshore') {
+    borders.forEach((value, i) => {
       const arc = borderLine(p, i, value)
       const color = flowColor(value)
       path(ctx, arc.pts)
@@ -322,6 +326,9 @@ export function Rotor({ active = true }: { active?: boolean }) {
 }
 export function AtlasMap({
   row,
+  borders,
+  regional,
+  savedBorders,
   view,
   t,
   de,
@@ -351,6 +358,18 @@ export function AtlasMap({
   })
   const [menu, open] = useState(false)
   const ocean = view === 'offshore'
+  const date = (r: Row) => stamp(r.t, true, de) + ' ' + zone(r.t)
+  const borderTime =
+    !ocean && layers.flows && borders?.b && (savedBorders || borders.t !== row.t)
+      ? date(borders)
+      : ''
+  const modelVisible =
+    layers.network &&
+    (layers.high || layers.medium) &&
+    layers.model &&
+    view !== 'borders' &&
+    regional?.r
+  const modelTime = modelVisible && regional && regional.t !== row.t ? date(regional) : ''
   const home = ocean ? coast : origin
   const [cam, move] = useState<Cam>(home)
   const pointer = useRef(new Map<number, Point>())
@@ -433,7 +452,8 @@ export function AtlasMap({
       cam.z,
       art[0],
       art[1],
-      row,
+      regional?.r ?? null,
+      borders?.b ?? null,
       layers,
       view,
       de,
@@ -451,7 +471,7 @@ export function AtlasMap({
     if (animate) id = requestAnimationFrame(loop)
     else particles(top, [], arcs, 0, w, h)
     return () => cancelAnimationFrame(id)
-  }, [cam, w, h, art, row, layers, animate, view, de])
+  }, [cam, w, h, art, regional, borders, layers, animate, view, de])
   function zoom(by: number, x?: number, y?: number) {
     const { x0, y0, scale, longitudeFactor } = projectRef.current
     move((c) => {
@@ -616,13 +636,14 @@ export function AtlasMap({
           const [a, b] = project(i === 0 ? [6.94, 55.55] : [13.56, 55.31])
           return (
             <div key={i} style={{ left: a, top: b }} className="region-tag">
-              <b>{i === 0 ? 'TenneT' : '50Hertz'}</b> {gw(row.r?.[i] ?? null, de, 2)} GW
+              <b>{i === 0 ? 'TenneT' : '50Hertz'}</b>{' '}
+              {gw((modelVisible || row.r)?.[i] ?? null, de, 2)} GW
             </div>
           )
         })}
       {layers.flows &&
         !ocean &&
-        row.b?.map((n, i) => {
+        borders?.b?.map((n, i) => {
           const [left, top] = project(links[i][1])
           if (left < 0 || left > w || top < 0 || top > h) return null
           const caption =
@@ -631,7 +652,8 @@ export function AtlasMap({
             (n > 0 ? 'Import' : n < 0 ? 'Export' : t('Balanced', 'Ausgeglichen')) +
             ' ' +
             mw(Math.abs(n), de) +
-            ' MW'
+            ' MW' +
+            (borderTime ? ' · ' + borderTime : '')
           return (
             <button
               style={{ left, top, color: flowColor(n) }}
@@ -749,22 +771,24 @@ export function AtlasMap({
           {animate ? <Pause /> : <Play />}
         </button>
       </div>
-      <div className="key">
+      <div className={'key' + (borderTime || (modelTime && !closePark) ? ' dated' : '')}>
         {!ocean && layers.flows && (
           <>
-            {row.b ? (
+            {borders?.b ? (
               <>
                 <span className="in">↙ {t('Import', 'Import')}</span>
                 <span className="out">↗ {t('Export', 'Export')}</span>
+                {borderTime && <span className="flow-time">{borderTime}</span>}
               </>
             ) : (
               <span>{t('Border data pending', 'Grenzdaten ausstehend')}</span>
             )}
           </>
         )}
-        {!closePark && layers.model && view !== 'borders' && row.r && (
+        {!closePark && modelVisible && (
           <span className="model">
             <i /> {t('Offshore model', 'Offshore-Modell')}
+            {modelTime && <span className="flow-time">{modelTime}</span>}
           </span>
         )}
       </div>

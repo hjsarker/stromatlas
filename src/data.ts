@@ -200,8 +200,42 @@ function cached() {
     return null
   }
 }
+// Keep map sources separate. A newer national forecast can arrive without either layer.
+export type MapHistory = { borders?: Snapshot; regional?: Row }
+export function rememberMap(history: MapHistory, incoming: Snapshot): MapHistory {
+  const borders = incoming.rows.findLast((r) => r.b)
+  const regional = incoming.rows.findLast((r) => r.r)
+  const previous = history.borders?.rows.findLast((r) => r.b)
+  return {
+    borders:
+      borders &&
+      (!previous ||
+        borders.t > previous.t ||
+        (borders.t === previous.t && incoming.generated >= history.borders!.generated))
+        ? incoming
+        : history.borders,
+    regional:
+      regional && (!history.regional || regional.t >= history.regional.t)
+        ? regional
+        : history.regional,
+  }
+}
+
+export function mapReadings(row: Row, history: MapHistory, replay: boolean) {
+  // Replay never borrows from another interval. Reported zeros also take precedence.
+  const borders = row.b || replay ? row : history.borders?.rows.findLast((r) => r.b && r.t < row.t)
+  const regional =
+    row.r || replay
+      ? row
+      : history.regional && history.regional.t < row.t
+        ? history.regional
+        : undefined
+  return { borders, regional }
+}
+
 export function useSnapshot() {
   const [data, setData] = useState<Snapshot | null>(cached)
+  const [history, setHistory] = useState<MapHistory>(() => (data ? rememberMap({}, data) : {}))
   const [status, setStatus] = useState<'updating' | 'ready' | 'saved'>('updating')
   const [refresh, request] = useState(0)
   const [time, tick] = useState(() => Date.now())
@@ -218,6 +252,7 @@ export function useSnapshot() {
     const show = (incoming: Snapshot) => {
       if (!active) return
       setData((old) => preferSnapshot(old, incoming))
+      setHistory((old) => rememberMap(old, incoming))
     }
     const update = async () => {
       if (running || !active || document.hidden) return
@@ -230,10 +265,18 @@ export function useSnapshot() {
           d = await get(api)
           if (Date.now() - displayEnd(d, 'grid') > 8 * 3600000) {
             const spare = await get(backup).catch(() => null)
+            if (spare && active) setHistory((old) => rememberMap(old, spare))
             if (spare && preferSnapshot(d, spare) === spare) {
               d = spare
               recovery = true
             }
+          } else if (!d.rows.some((r) => r.b) || !d.rows.some((r) => r.r)) {
+            // A missing layer must not block current forecasts or change their timestamp.
+            get(backup)
+              .then((spare) => {
+                if (active) setHistory((old) => rememberMap(old, spare))
+              })
+              .catch(() => {})
           }
         } catch {
           d = await get(backup)
@@ -254,7 +297,8 @@ export function useSnapshot() {
         if (active) tick(Date.now())
       }
     }
-    if (!cached())
+    const saved = cached()
+    if (!saved || !saved.rows.some((r) => r.b) || !saved.rows.some((r) => r.r))
       get('./archive.json')
         .then(show)
         .catch(() => {})
@@ -271,5 +315,5 @@ export function useSnapshot() {
       window.removeEventListener('online', update)
     }
   }, [refresh])
-  return { data, status, time, retry: () => request((r) => r + 1) }
+  return { data, history, status, time, retry: () => request((r) => r + 1) }
 }

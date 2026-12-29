@@ -488,3 +488,21 @@ test('keep single and double zeros, small flows, existing zeros and readings aft
   })
   assert.deepEqual(gap.rows[1].b, zeroFlows)
 })
+
+import { mapReadings, rememberMap } from '../src/data.ts'
+test('map layers use independently dated reports without changing the displayed quarter', () => {
+  const prior = { ...row(ts), b: previousFlows }
+  const regional = { ...row(ts + step), b: null, r: [1700, 300] }
+  const current = { ...row(ts + 2 * step), b: null, r: null, borderPending: true }
+  const d = { version: 1, generated: ts + 3 * step, rows: [regional, current] }
+  const saved = rememberMap(rememberMap({}, d), { ...d, generated: ts + step, rows: [prior] })
+  assert.deepEqual(mapReadings(current, saved, false), { borders: prior, regional })
+  assert.deepEqual(mapReadings(current, saved, true), { borders: current, regional: current })
+  assert.equal(current.b, null)
+  assert.equal(current.r, null)
+  const zero = { ...row(current.t), r: [0, 0] }
+  assert.deepEqual(mapReadings(zero, saved, false), { borders: zero, regional: zero })
+  const older = { ...current, t: ts - step }
+  assert.deepEqual(mapReadings(older, saved, false), { borders: undefined, regional: undefined })
+  assert.deepEqual(mapReadings(current, {}, false), { borders: undefined, regional: undefined })
+})
