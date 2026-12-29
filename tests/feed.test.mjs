@@ -243,7 +243,7 @@ test('registry has attributed aggregates and individual offshore coordinates', (
   }
 })
 
-import { validateBackup } from '../scripts/snapshot.mjs'
+import { delayNotice, validateBackup } from '../scripts/snapshot.mjs'
 
 test('Monday demand and prices advance even when offshore wind is still on Sunday', async () => {
   const monday = Date.parse('2026-12-27T23:00Z')
@@ -276,17 +276,35 @@ const backupAt = (end, n = 96) => ({
   generated: end + step,
   rows: Array.from({ length: n }, (_, i) => row(end - (n - 1 - i) * step)),
 })
-test('delay requires retry, good coverage and a recent existing backup', () => {
+test('delay requires retry, good coverage and a valid existing backup', () => {
   const now = ts + 72 * step
   const prior = backupAt(ts - step)
   const delayed = backupAt(ts)
   assert.throws(() => validateBackup(delayed, now, prior), /freshness/)
   assert.equal(validateBackup(delayed, now, prior, true), null)
-  for (const bad of [null, backupAt(now - 145 * step), backupAt(ts, 79)])
+  for (const bad of [null, { ...prior, generated: now + 1 }, backupAt(ts, 79)])
     assert.throws(() => validateBackup(delayed, now, bad, true), /freshness/)
   assert.throws(() => validateBackup(backupAt(ts, 79), now, prior, true), /79\/96/)
   assert.throws(() => validateBackup(null, now, prior, true), /Invalid/)
   assert.throws(() => validateBackup(backupAt(ts - 2 * step), now, prior, true), /newer/)
+})
+test('a prolonged reporting delay keeps the backup and escalates the warning after retry', () => {
+  const end = Date.parse('2026-12-27T17:45:00Z')
+  const now = Date.parse('2026-12-29T09:44:00Z')
+  const prior = backupAt(end - 4 * step)
+  const delayed = backupAt(end)
+  delayed.generated = now
+  assert.throws(() => validateBackup(delayed, now, prior), /freshness/)
+  assert.equal(validateBackup(delayed, now, prior, true), null)
+  const notice = delayNotice(delayed, prior, now)
+  assert.equal(notice.title, 'Prolonged reporting delay')
+  assert.match(notice.message, /17:45:00.*16:45:00.*40 hours old/)
+  assert.equal(delayNotice(delayed, prior, end + 140 * step).title, 'Reporting delay')
+  assert.throws(() => validateBackup(backupAt(end, 79), now, prior, true), /79\/96/)
+  assert.throws(() => validateBackup(backupAt(end - 5 * step), now, prior, true), /newer/)
+  assert.throws(() => validateBackup(delayed, now, null, true), /no valid backup/)
+  const recovered = Date.parse('2026-12-29T09:15:00Z')
+  assert.equal(latest(validateBackup(backupAt(recovered), now, prior, true)).t, recovered)
 })
 test('retry may publish fresh data without relaxing the age or coverage checks', () => {
   const now = ts + 32 * step
